@@ -129,7 +129,7 @@ const gestures = [
     section: 'System Tips',
     items: [
       { icon: <TipIcon />, gesture: 'One hand only', action: 'Auto-assigned as draw hand' },
-      { icon: <RulerIcon />, gesture: 'Release rotate', action: 'Snaps to nearest 45°' },
+      { icon: <RulerIcon />, gesture: 'Release rotate', action: 'Keeps angle (snaps ±4° near 90°)' },
       { icon: <SpiralIcon />, gesture: 'Release move', action: 'Slight inertia drift' },
     ],
   },

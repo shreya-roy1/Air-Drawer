@@ -166,7 +166,7 @@ export class TransformEngine {
     const stroke = this.strokeManager.getStroke(this.selectedStrokeId);
     if (!stroke) return;
 
-    const scaleFactor = Math.max(0.85, Math.min(1.18, 1 + (pinchDelta * 3.5)));
+    const scaleFactor = Math.max(0.82, Math.min(1.22, 1 + (pinchDelta * 5.0)));
     stroke.transform.scale *= scaleFactor;
     stroke.transform.scale = Math.max(0.1, Math.min(5, stroke.transform.scale));
     this.onTransformChange?.(stroke.id, stroke.transform);
@@ -189,16 +189,20 @@ export class TransformEngine {
   }
 
   /**
-   * Snap the selected stroke's rotation to nearest 45° increment.
+   * Preserve user's rotated angle on release, snapping only within ±4° of 90° cardinal axes.
    */
   snapRotation() {
     if (this.selectedStrokeId === null) return;
     const stroke = this.strokeManager.getStroke(this.selectedStrokeId);
     if (!stroke) return;
 
-    const snap = Math.PI / 4;
-    stroke.transform.rotation = Math.round(stroke.transform.rotation / snap) * snap;
-    this.onTransformChange?.(stroke.id, stroke.transform);
+    const cardinal = Math.PI / 2;
+    const nearest = Math.round(stroke.transform.rotation / cardinal) * cardinal;
+    const tolerance = (4 * Math.PI) / 180;
+    if (Math.abs(stroke.transform.rotation - nearest) <= tolerance) {
+      stroke.transform.rotation = nearest;
+      this.onTransformChange?.(stroke.id, stroke.transform);
+    }
   }
 
   // ========================

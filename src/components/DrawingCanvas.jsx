@@ -51,6 +51,7 @@ const DrawingCanvas = forwardRef(({
   const lastActiveDrawTimeRef = useRef(0);
   const isCurrentlyDrawingRef = useRef(false);
   const strokeBaseZCamRef = useRef(0);
+  const primaryUsingTransformRef = useRef(false);
 
   useEffect(() => { settingsRef.current = settings; }, [settings]);
   useEffect(() => { canvasSyncRef.current = canvasSync; }, [canvasSync]);
@@ -60,21 +61,26 @@ const DrawingCanvas = forwardRef(({
       managerRef.current.strokes = canvasSync.strokes;
     }
   }, [canvasSync.strokes]);
+  const resetTrackingRefs = (results = null) => {
+    trackingResultsRef.current = results;
+    primaryHandRef.current = null;
+    secondaryHandRef.current = null;
+    controlGestureRef.current = 'CTRL_IDLE';
+    lastSecondaryLandmarkRef.current = null;
+    hasActiveHandRef.current = false;
+    isCurrentlyDrawingRef.current = false;
+    primaryUsingTransformRef.current = false;
+    drawDropoutFramesRef.current = 0;
+    canvasSyncRef.current.endStroke();
+    transformRef.current?.releaseAll();
+  };
+
   useEffect(() => { gridVisibleRef.current = gridVisible; }, [gridVisible]);
   useEffect(() => { videoDimensionsRef.current = videoDimensions; }, [videoDimensions]);
   useEffect(() => {
     gesturesEnabledRef.current = gesturesEnabled;
     if (!gesturesEnabled) {
-      trackingResultsRef.current = null;
-      primaryHandRef.current = null;
-      secondaryHandRef.current = null;
-      controlGestureRef.current = 'CTRL_IDLE';
-      lastSecondaryLandmarkRef.current = null;
-      hasActiveHandRef.current = false;
-      isCurrentlyDrawingRef.current = false;
-      drawDropoutFramesRef.current = 0;
-      canvasSyncRef.current.endStroke();
-      transformRef.current?.releaseAll();
+      resetTrackingRefs(null);
     }
   }, [gesturesEnabled]);
 
@@ -125,29 +131,11 @@ const DrawingCanvas = forwardRef(({
       return objText;
     },
     clearTracking: (results = null) => {
-      trackingResultsRef.current = results;
-      primaryHandRef.current = null;
-      secondaryHandRef.current = null;
-      controlGestureRef.current = 'CTRL_IDLE';
-      lastSecondaryLandmarkRef.current = null;
-      hasActiveHandRef.current = false;
-      isCurrentlyDrawingRef.current = false;
-      drawDropoutFramesRef.current = 0;
-      canvasSyncRef.current.endStroke();
-      transformRef.current?.releaseAll();
+      resetTrackingRefs(results);
     },
     processFrame: ({ results, primary, secondary }) => {
       if (!gesturesEnabledRef.current) {
-        trackingResultsRef.current = null;
-        primaryHandRef.current = null;
-        secondaryHandRef.current = null;
-        controlGestureRef.current = 'CTRL_IDLE';
-        lastSecondaryLandmarkRef.current = null;
-        hasActiveHandRef.current = false;
-        isCurrentlyDrawingRef.current = false;
-        drawDropoutFramesRef.current = 0;
-        canvasSyncRef.current.endStroke();
-        transformRef.current?.releaseAll();
+        resetTrackingRefs(null);
         return;
       }
 
@@ -176,17 +164,18 @@ const DrawingCanvas = forwardRef(({
         targetEstimatedZRef.current = 5.0;
       }
 
-      // Bimanual 3D scene rotation (secondary closed fist drag, confirmed over multiple frames)
-      if (secondary?.gesture === 'CTRL_CLOSED_FIST' && secondary?.landmark) {
+      // Bimanual 3D scene rotation using stable palm anchor (landmark 9) instead of curled fingertip
+      const fistPoint = secondary?.anchor || secondary?.landmark;
+      if (secondary?.gesture === 'CTRL_CLOSED_FIST' && fistPoint) {
         if (lastSecondaryLandmarkRef.current) {
-          const dx = secondary.landmark.x - lastSecondaryLandmarkRef.current.x;
-          const dy = secondary.landmark.y - lastSecondaryLandmarkRef.current.y;
+          const dx = fistPoint.x - lastSecondaryLandmarkRef.current.x;
+          const dy = fistPoint.y - lastSecondaryLandmarkRef.current.y;
           targetRotationRef.current = {
             x: Math.max(-Math.PI / 2.5, Math.min(Math.PI / 2.5, targetRotationRef.current.x + dy * 3.5)),
             y: targetRotationRef.current.y - dx * 3.5,
           };
         }
-        lastSecondaryLandmarkRef.current = secondary.landmark;
+        lastSecondaryLandmarkRef.current = fistPoint;
       } else {
         lastSecondaryLandmarkRef.current = null;
       }
@@ -201,16 +190,29 @@ const DrawingCanvas = forwardRef(({
           )
         : null;
 
-      // === PRIMARY HAND: Drawing gestures (with dropout grace & rotated unprojection) ===
+      // === PRIMARY HAND: Drawing & single-hand MOVE gestures ===
       const now = performance.now();
       const hasOpenStroke = Boolean(canvasSyncRef.current.getCurrentPath());
+      const secondaryTransformActive = Boolean(
+        secondary?.landmark &&
+        secondary?.gesture &&
+        secondary.gesture !== 'CTRL_IDLE' &&
+        secondary.gesture !== 'CTRL_CLOSED_FIST'
+      );
 
       if (secondary?.gesture === 'CTRL_CLOSED_FIST') {
         isCurrentlyDrawingRef.current = false;
+        primaryUsingTransformRef.current = false;
         drawDropoutFramesRef.current = 0;
         canvasSyncRef.current.endStroke();
       } else if (!primary?.landmark || !managerRef.current) {
         isCurrentlyDrawingRef.current = false;
+        if (primaryUsingTransformRef.current) {
+          primaryUsingTransformRef.current = false;
+          if (!secondaryTransformActive) {
+            transformRef.current?.releaseAll();
+          }
+        }
         if (hasOpenStroke) {
           drawDropoutFramesRef.current += 1;
           if (drawDropoutFramesRef.current > 4 || now - lastActiveDrawTimeRef.current >= 150) {
@@ -224,6 +226,12 @@ const DrawingCanvas = forwardRef(({
         switch (primary.gesture) {
           case 'DRAW': {
             isCurrentlyDrawingRef.current = true;
+            if (primaryUsingTransformRef.current) {
+              primaryUsingTransformRef.current = false;
+              if (!secondaryTransformActive) {
+                transformRef.current?.releaseAll();
+              }
+            }
             drawDropoutFramesRef.current = 0;
             lastActiveDrawTimeRef.current = now;
 
@@ -257,8 +265,27 @@ const DrawingCanvas = forwardRef(({
             break;
           }
 
+          case 'MOVE': {
+            isCurrentlyDrawingRef.current = false;
+            drawDropoutFramesRef.current = 0;
+            canvasSyncRef.current.endStroke();
+
+            if (!secondaryTransformActive && transformRef.current) {
+              primaryUsingTransformRef.current = true;
+              controlGestureRef.current = 'CTRL_MOVE';
+              transformRef.current.handleMove(x, y, projectFn, currentRotationRef.current, { fallbackNearest: true });
+            }
+            break;
+          }
+
           case 'ERASE': {
             isCurrentlyDrawingRef.current = false;
+            if (primaryUsingTransformRef.current) {
+              primaryUsingTransformRef.current = false;
+              if (!secondaryTransformActive) {
+                transformRef.current?.releaseAll();
+              }
+            }
             drawDropoutFramesRef.current = 0;
             canvasSyncRef.current.endStroke();
             const hits = managerRef.current.findIntersectingStrokes(x, y, 30, projectFn);
@@ -268,6 +295,7 @@ const DrawingCanvas = forwardRef(({
 
           case 'CLEAR':
             isCurrentlyDrawingRef.current = false;
+            primaryUsingTransformRef.current = false;
             drawDropoutFramesRef.current = 0;
             canvasSyncRef.current.endStroke();
             canvasSyncRef.current.clear();
@@ -275,6 +303,12 @@ const DrawingCanvas = forwardRef(({
 
           default:
             isCurrentlyDrawingRef.current = false;
+            if (primaryUsingTransformRef.current) {
+              primaryUsingTransformRef.current = false;
+              if (!secondaryTransformActive) {
+                transformRef.current?.releaseAll();
+              }
+            }
             if (hasOpenStroke) {
               drawDropoutFramesRef.current += 1;
               if (drawDropoutFramesRef.current > 4 || now - lastActiveDrawTimeRef.current >= 150) {
@@ -289,10 +323,14 @@ const DrawingCanvas = forwardRef(({
       // === SECONDARY HAND: Control gestures (move/scale/rotate) ===
       if (!transformRef.current) return;
       const ctrlGesture = secondary?.gesture || 'CTRL_IDLE';
-      controlGestureRef.current = ctrlGesture;
+      if (!primaryUsingTransformRef.current) {
+        controlGestureRef.current = ctrlGesture;
+      }
 
       if (!secondary?.landmark || ctrlGesture === 'CTRL_CLOSED_FIST') {
-        transformRef.current.releaseAll();
+        if (!primaryUsingTransformRef.current) {
+          transformRef.current.releaseAll();
+        }
         return;
       }
 
@@ -314,7 +352,9 @@ const DrawingCanvas = forwardRef(({
           break;
 
         default:
-          transformRef.current.releaseAll();
+          if (!primaryUsingTransformRef.current) {
+            transformRef.current.releaseAll();
+          }
           break;
       }
     },
@@ -380,20 +420,25 @@ const DrawingCanvas = forwardRef(({
       return target instanceof Element && Boolean(target.closest('[data-ui-panel="true"], button, input, a'));
     };
 
+    const isHandBusy = () => (
+      isCurrentlyDrawingRef.current ||
+      primaryUsingTransformRef.current ||
+      (controlGestureRef.current && controlGestureRef.current !== 'CTRL_IDLE')
+    );
+
     const handlePointerDown = (e) => {
-      if (hasActiveHandRef.current || isInsideUiPanel(e.target)) return;
+      if (isHandBusy() || isInsideUiPanel(e.target)) return;
       isPointerDraggingRef.current = true;
       lastPointerRef.current = { x: e.clientX, y: e.clientY };
     };
 
     const handlePointerMove = (e) => {
-      if (hasActiveHandRef.current) return;
-      if (!isInsideUiPanel(e.target)) {
+      if (!hasActiveHandRef.current && !isInsideUiPanel(e.target)) {
         targetHandXRef.current = e.clientX;
         targetHandYRef.current = e.clientY;
       }
 
-      if (isPointerDraggingRef.current) {
+      if (isPointerDraggingRef.current && !isHandBusy()) {
         const dx = (e.clientX - lastPointerRef.current.x) / Math.max(1, window.innerWidth);
         const dy = (e.clientY - lastPointerRef.current.y) / Math.max(1, window.innerHeight);
         targetRotationRef.current = {
@@ -409,7 +454,7 @@ const DrawingCanvas = forwardRef(({
     };
 
     const handleWheel = (e) => {
-      if (hasActiveHandRef.current || !gridVisibleRef.current || isInsideUiPanel(e.target)) return;
+      if (isHandBusy() || !gridVisibleRef.current || isInsideUiPanel(e.target)) return;
       targetEstimatedZRef.current = Math.max(
         2.5,
         Math.min(8.5, targetEstimatedZRef.current + e.deltaY * 0.003)
