@@ -3,39 +3,78 @@ import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, HelpCircle, Sparkles } from 'lucide-react';
 
-// Custom Minimalist SVG Icons replacing standard OS emojis
+// Clear, unmistakable 36x36 hand gesture illustrations
 const IndexFingerIcon = () => (
-  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ display: 'block', margin: 'auto' }}>
-    <path d="M12 2v9M12 11c0-1.1-.9-2-2-2s-2 .9-2 2v5c0 2.2 1.8 4 4 4h1c2.2 0 4-1.8 4-4v-3c0-1.1-.9-2-2-2s-2 .9-2 2" />
+  <svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" style={{ display: 'block', margin: 'auto' }}>
+    {/* Extended index finger */}
+    <path d="M13 17V6.5a2.25 2.25 0 0 1 4.5 0V17" />
+    {/* Folded middle, ring, pinky knuckles */}
+    <path d="M17.5 16.5a2.25 2.25 0 0 1 4.5 0v2.5" />
+    <path d="M22 18a2.1 2.1 0 0 1 4.2 0v3" />
+    <path d="M26.2 19.5a2 2 0 0 1 4 0V24c0 5.2-3.8 9-9 9h-3.8c-3.9 0-6.9-2.2-8.4-5.7l-1.9-4.5a2.1 2.1 0 0 1 3.7-2l2.2 3.2V17" />
+    {/* Fingertip draw cue */}
+    <circle cx="15.25" cy="6.5" r="1.4" fill="#06b6d4" stroke="none" />
   </svg>
 );
 
-const PinchIcon = () => (
-  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ display: 'block', margin: 'auto' }}>
-    <path d="M9 10c0-1.1.9-2 2-2s2 .9 2 2v3c0 .5-.5 1-1 1s-1-.5-1-1v-2" />
-    <path d="M12 11c0-1.1.9-2 2-2s2 .9 2 2v2" />
-    <path d="M15 13c0-1.1.9-2 2-2s2 .9 2 2v1" />
-    <path d="M8 12c-1.1 0-2-.9-2-2V9c0-1.1.9-2 2-2s2 .9 2 2v3" />
-    <path d="M6 15c0 2.2 1.8 4 4 4h3c2.2 0 4-1.8 4-4v-1.5c0-.8-.7-1.5-1.5-1.5h-1c-.5 0-1 .5-1 1" />
+const PinchIcon = ({ scaleHint = false }) => (
+  <svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" style={{ display: 'block', margin: 'auto' }}>
+    {/* Index finger curving forward from right to pinch point */}
+    <path d="M25.5 28.5V16c0-4.2-3-7.5-7.2-7.5-3 0-5.4 1.6-6.8 4.1" />
+    {/* Thumb rising from bottom-left to meet index tip */}
+    <path d="M13.5 29c-2.5-2-4-5-4-8.2 0-2.5.9-4.6 2.5-6.1" />
+    {/* Inner pinch arch */}
+    <path d="M16.5 20.5c0-2.1 1.6-3.7 3.6-3.7 1.8 0 3.2 1.3 3.4 3.1" />
+    {/* Curled back fingers */}
+    <path d="M25.5 18.5a2 2 0 0 1 3.8 1v4.5c0 3.2-1.8 5.2-4.8 5.2H15" />
+    {/* Pinch contact indicator */}
+    <circle cx="11.5" cy="13.5" r="3" stroke="#06b6d4" strokeWidth="1.6" />
+    <circle cx="11.5" cy="13.5" r="1.2" fill="#06b6d4" stroke="none" />
+    {scaleHint && (
+      <>
+        <path d="M6.5 11.5L4.5 9.5M4.5 9.5h2.5M4.5 9.5V12" stroke="#06b6d4" strokeWidth="1.4" />
+        <path d="M6.5 16.5L4.5 18.5M4.5 18.5h2.5M4.5 18.5V16" stroke="#06b6d4" strokeWidth="1.4" />
+      </>
+    )}
   </svg>
 );
 
 const FistIcon = () => (
-  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ display: 'block', margin: 'auto' }}>
-    <path d="M8 10h8c1.1 0 2 .9 2 2v3c0 2.2-1.8 4-4 4h-4c-2.2 0-4-1.8-4-4v-3c0-1.1.9-2 2-2z" />
-    <path d="M6 10V8c0-1.1.9-2 2-2s2 .9 2 2v2M10 10V8c0-1.1.9-2 2-2s2 .9 2 2v2M14 10V8c0-1.1.9-2 2-2s2 .9 2 2v2" />
+  <svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" style={{ display: 'block', margin: 'auto' }}>
+    {/* Four curled knuckles along the top */}
+    <path d="M8.5 18v-4.2a2.4 2.4 0 0 1 4.8 0V18" />
+    <path d="M13.3 18v-5a2.4 2.4 0 0 1 4.8 0v5" />
+    <path d="M18.1 18v-4.6a2.4 2.4 0 0 1 4.8 0V18" />
+    <path d="M22.9 18.5v-3.5a2.3 2.3 0 0 1 4.6 0v7.5c0 4.8-3.6 8.5-8.5 8.5h-3.5c-4.4 0-7-3-7-7.2V18" />
+    {/* Thumb wrapped horizontally across front knuckles */}
+    <path d="M8.5 19.5h11a2.3 2.3 0 0 1 0 4.6h-7" />
   </svg>
 );
 
 const TwoFingersIcon = () => (
-  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ display: 'block', margin: 'auto' }}>
-    <path d="M9 10V4c0-1.1.9-2 2-2s2 .9 2 2v6M13 10V5c0-1.1.9-2 2-2s2 .9 2 2v5M9 10c0-1.1-.9-2-2-2s-2 .9-2 2v6c0 2.2 1.8 4 4 4h3c2.2 0 4-1.8 4-4v-5c0-1.1-.9-2-2-2s-2 .9-2 2" />
+  <svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" style={{ display: 'block', margin: 'auto' }}>
+    {/* Index finger angled slightly left */}
+    <path d="M14.5 18L11.5 6.8a2.1 2.1 0 0 1 4.1-1.1L18.3 17" />
+    {/* Middle finger angled slightly right */}
+    <path d="M18.3 17L21 5.7a2.1 2.1 0 0 1 4.1 1.1L22.2 18" />
+    {/* Curled ring and pinky */}
+    <path d="M22.2 18a2 2 0 0 1 3.9.6v2.2" />
+    <path d="M26.1 19.8a1.9 1.9 0 0 1 3.6.7v3.8c0 4.8-3.6 8.7-8.6 8.7h-4c-4.1 0-7.1-2.5-8.4-6.3l-1.4-4a2 2 0 0 1 3.7-1.5l1.6 2.8v-6" />
+    {/* Thumb folded across palm */}
+    <path d="M12.5 21.5h6.5" />
   </svg>
 );
 
 const OpenPalmIcon = () => (
-  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ display: 'block', margin: 'auto' }}>
-    <path d="M6 11V6c0-1.1.9-2 2-2s2 .9 2 2v5M10 11V4c0-1.1.9-2 2-2s2 .9 2 2v5M14 11V5c0-1.1.9-2 2-2s2 .9 2 2v6M18 12V8c0-1.1.9-2 2-2s2 .9 2 2v5c0 2.2-1.8 4-4 4h-5c-2.2 0-4-1.8-4-4V9.5c0-1.1.9-2 2-2s2 .9 2 2V12" />
+  <svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" style={{ display: 'block', margin: 'auto' }}>
+    {/* Five spread fingers */}
+    <path d="M11 24.5L7.3 19a1.9 1.9 0 0 1 3.2-2.1l2.8 3.6v-9.5a1.9 1.9 0 0 1 3.8 0v8.5" />
+    <path d="M17.1 19.5V8.5a1.9 1.9 0 0 1 3.8 0v11" />
+    <path d="M20.9 19.5V10a1.9 1.9 0 0 1 3.8 0v10.5" />
+    <path d="M24.7 20.5v-6.8a1.85 1.85 0 0 1 3.7 0v10.5c0 4.7-3.4 8.3-8.1 8.3h-3.6c-3 0-4.9-1.4-6.2-3.9L9.8 26" />
+    {/* Subtle curved twist indicator above palm */}
+    <path d="M12 5.2A9.5 9.5 0 0 1 26.5 5.2" stroke="#06b6d4" strokeWidth="1.5" />
+    <path d="M24.3 5.5l2.4-.2-.4-2.3" stroke="#06b6d4" strokeWidth="1.5" />
   </svg>
 );
 
@@ -81,7 +120,7 @@ const gestures = [
     section: 'Left Hand (Control & Transform)',
     items: [
       { icon: <TwoFingersIcon />, gesture: 'Two fingers up', action: 'Select & Move stroke' },
-      { icon: <PinchIcon />, gesture: 'Pinch + spread/close', action: 'Scale stroke' },
+      { icon: <PinchIcon scaleHint />, gesture: 'Pinch + spread/close', action: 'Scale stroke' },
       { icon: <OpenPalmIcon />, gesture: 'Open palm + twist', action: 'Rotate stroke' },
       { icon: <FistIcon />, gesture: 'Closed Fist (hold & drag)', action: 'Globally rotate 3D canvas' },
     ],
@@ -114,6 +153,7 @@ export default function HelpPanel({ isOpen, onClose, isWelcome = false }) {
     <AnimatePresence>
       {isOpen && (
         <motion.div
+          data-ui-panel="true"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -274,7 +314,9 @@ export default function HelpPanel({ isOpen, onClose, isWelcome = false }) {
                             WebkitBackdropFilter: 'blur(16px)',
                           }}
                         >
-                          <span style={{ width: '32px', display: 'flex', justifyContent: 'center' }}>{item.icon}</span>
+                          <span style={{ width: '40px', display: 'flex', justifyContent: 'center', flexShrink: 0, color: '#f8fafc' }}>
+                            {item.icon}
+                          </span>
                           <div style={{ flex: 1 }}>
                             <div style={{ fontSize: '13.5px', fontWeight: 600 }}>{item.gesture}</div>
                             <div style={{ fontSize: '11.5px', color: 'rgba(255,255,255,0.45)' }}>{item.action}</div>
