@@ -6,6 +6,111 @@ export const GESTURES = {
   MOVE: 'MOVE',
 };
 
+export function dist2D(p1, p2, aspectRatio = 1) {
+  return Math.hypot((p1.x - p2.x) * aspectRatio, p1.y - p2.y);
+}
+
+/**
+ * Compute cosine of the PIP joint angle (MCP -> PIP vs PIP -> TIP) in aspect-corrected space.
+ */
+export function getFingerCosPip(landmarks, fingerIndex, aspectRatio = 1) {
+  const mcp = landmarks[fingerIndex * 4 + 1];
+  const pip = landmarks[fingerIndex * 4 + 2];
+  const tip = landmarks[fingerIndex * 4 + 4];
+
+  const v1x = (pip.x - mcp.x) * aspectRatio;
+  const v1y = pip.y - mcp.y;
+  const v2x = (tip.x - pip.x) * aspectRatio;
+  const v2y = tip.y - pip.y;
+  const len1 = Math.hypot(v1x, v1y);
+  const len2 = Math.hypot(v2x, v2y);
+
+  if (len1 <= 1e-5 || len2 <= 1e-5) return 0;
+  return (v1x * v2x + v1y * v2y) / (len1 * len2);
+}
+
+/**
+ * Determine whether a non-thumb finger (1: Index, 2: Middle, 3: Ring, 4: Pinky)
+ * is genuinely extended in aspect-corrected coordinates.
+ */
+export function isFingerExtended(landmarks, fingerIndex, { strict = false, aspectRatio = 1 } = {}) {
+  const wrist = landmarks[0];
+  const mcp = landmarks[fingerIndex * 4 + 1];
+  const pip = landmarks[fingerIndex * 4 + 2];
+  const tip = landmarks[fingerIndex * 4 + 4];
+
+  const cosPip = getFingerCosPip(landmarks, fingerIndex, aspectRatio);
+  const dWristTip = dist2D(wrist, tip, aspectRatio);
+  const dWristPip = dist2D(wrist, pip, aspectRatio);
+  const dWristMcp = dist2D(wrist, mcp, aspectRatio);
+
+  if (strict) {
+    return (
+      dWristTip > dWristPip * 1.04 &&
+      dWristTip > dWristMcp * 1.10 &&
+      cosPip > 0.12
+    );
+  }
+
+  return (
+    dWristTip > dWristPip * 1.02 &&
+    dWristTip > dWristMcp * 1.05 &&
+    cosPip > -0.05
+  );
+}
+
+/**
+ * Check whether the thumb is clearly sticking straight out (like a thumbs-up),
+ * rather than resting across or tucked beside a natural closed fist.
+ */
+export function isThumbStickingOut(landmarks, handScale, aspectRatio = 1) {
+  const thumbTip = landmarks[4];
+  const indexMCP = landmarks[5];
+  const middlePIP = landmarks[10];
+  const pinkyMCP = landmarks[17];
+
+  const dIndexMcp = dist2D(thumbTip, indexMCP, aspectRatio) / handScale;
+  const dMiddlePip = dist2D(thumbTip, middlePIP, aspectRatio) / handScale;
+  const dPinkyMcp = dist2D(thumbTip, pinkyMCP, aspectRatio) / handScale;
+
+  return dIndexMcp > 0.62 && dMiddlePip > 0.52 && dPinkyMcp > 0.75;
+}
+
+/**
+ * Shared 3D-weighted thumb+index pinch detector in aspect-corrected coordinates.
+ */
+export function isThumbIndexPinch(landmarks, handScale, aspectRatio = 1) {
+  const wrist = landmarks[0];
+  const indexMCP = landmarks[5];
+  const thumbTip = landmarks[4];
+  const indexTip = landmarks[8];
+
+  // Require the index tip to reach forward past the MCP knuckle (not tucked into a fist)
+  if (dist2D(wrist, indexTip, aspectRatio) <= dist2D(wrist, indexMCP, aspectRatio) * 1.10) {
+    return { isPinching: false, pinchDist2D: Infinity, relativePinch2D: Infinity };
+  }
+
+  const pinchDist2D = dist2D(thumbTip, indexTip, aspectRatio);
+  const dz = ((thumbTip.z ?? 0) - (indexTip.z ?? 0)) * aspectRatio;
+  const pinchDist3D = Math.hypot(
+    (thumbTip.x - indexTip.x) * aspectRatio,
+    thumbTip.y - indexTip.y,
+    dz * 0.6
+  );
+
+  const relativePinch2D = pinchDist2D / handScale;
+  const relativePinch3D = pinchDist3D / handScale;
+  const indexCosPip = getFingerCosPip(landmarks, 1, aspectRatio);
+
+  const isPinching = (
+    relativePinch2D < 0.30 &&
+    relativePinch3D < 0.45 &&
+    (indexCosPip < 0.90 || relativePinch2D < 0.22)
+  );
+
+  return { isPinching, pinchDist2D, relativePinch2D };
+}
+
 export class GestureController {
   constructor() {
     this.currentGesture = GESTURES.IDLE;
@@ -14,85 +119,109 @@ export class GestureController {
 
     // Debounce frame count for destructive CLEAR (fist) gesture
     this.clearFrameCount = 0;
-    this.clearFramesRequired = 8; // Require 8 consecutive frames of CLEAR to trigger canvas clear
+    this.clearFramesRequired = 5;
+
+    // Confirmation frames before entering ERASE (prevents 2D foreshortening false pinches mid-stroke)
+    this.eraseFrameCount = 0;
+    this.eraseFramesRequired = 2;
+
+    // Grace period for holding DRAW across brief 1-4 frame classification wobbles
+    this.drawReleaseCount = 0;
+    this.drawReleaseFramesRequired = 4;
   }
 
-  detectGesture(landmarks) {
+  detectGesture(landmarks, aspectRatio = 1) {
     if (!landmarks) return GESTURES.IDLE;
 
-    const getDistance = (p1, p2) => {
-      return Math.sqrt(Math.pow(p1.x - p2.x, 2) + Math.pow(p1.y - p2.y, 2));
-    };
-
     const wrist = landmarks[0];
-    const middleBase = landmarks[9]; // landmark 9 is middle finger MCP
-    const handScale = getDistance(wrist, middleBase) || 1.0;
+    const middleBase = landmarks[9];
+    const handScale = dist2D(wrist, middleBase, aspectRatio) || 1.0;
 
-    // Standard fingers (index, middle, ring, pinky) checked via wrist-to-tip vs wrist-to-knuckle distance
-    const isFingerUp = (fingerIndex) => {
-      // Finger indices: 0:Thumb, 1:Index, 2:Middle, 3:Ring, 4:Pinky
-      // Landmarks: Thumb(4), Index(8), Middle(12), Ring(16), Pinky(20)
-      const wrist = landmarks[0];
-      const knuckle = landmarks[fingerIndex * 4 + 1];
-      const tip = landmarks[fingerIndex * 4 + 4];
-      // If extended, tip is further from wrist than knuckle; if curled in palm, tip is closer
-      return getDistance(wrist, tip) > getDistance(wrist, knuckle);
-    };
-
-    // Thumb check using distance to index MCP relative to hand scale (prevents vertical ambiguity)
-    const thumbTip = landmarks[4];
-    const indexMCP = landmarks[5];
-    const thumbUp = (getDistance(thumbTip, indexMCP) / handScale) > 0.35;
-
-    const indexUp = isFingerUp(1);
-    const middleUp = isFingerUp(2);
-    const ringUp = isFingerUp(3);
-    const pinkyUp = isFingerUp(4);
-
-    // 1. Pinch (Thumb + Index close) -> ERASE
     const indexTip = landmarks[8];
-    const distance = getDistance(thumbTip, indexTip);
-    const relativeDistance = distance / handScale;
+    const middleTip = landmarks[12];
 
-    if (relativeDistance < 0.25) {
+    const thumbOut = isThumbStickingOut(landmarks, handScale, aspectRatio);
+
+    const indexUp = isFingerExtended(landmarks, 1, { strict: false, aspectRatio });
+    const middleUp = isFingerExtended(landmarks, 2, { strict: true, aspectRatio });
+    const ringUp = isFingerExtended(landmarks, 3, { strict: true, aspectRatio });
+    const pinkyUp = isFingerExtended(landmarks, 4, { strict: true, aspectRatio });
+
+    // 1. Pinch (Thumb + Index reaching forward to touch; rejects fist via indexTip > 1.10 * MCP) -> ERASE
+    const { isPinching } = isThumbIndexPinch(landmarks, handScale, aspectRatio);
+    if (isPinching) {
       return GESTURES.ERASE;
     }
 
-    // 2. Fist (No fingers up) -> CLEAR (Needs thumb to be folded too, so thumbs-up doesn't clear)
-    if (!indexUp && !middleUp && !ringUp && !pinkyUp && !thumbUp) {
+    // 2. Fist (All 4 fingers curled in and thumb not sticking straight out) -> CLEAR
+    if (!indexUp && !middleUp && !ringUp && !pinkyUp && !thumbOut) {
       return GESTURES.CLEAR;
     }
 
-    // 3. Two Fingers (Index + Middle) -> MOVE
-    // We only require index and middle to be up to trigger MOVE.
-    if (indexUp && middleUp) {
+    // 3. Intentional two-finger peace sign / open hand -> MOVE (pauses drawing)
+    if (
+      indexUp &&
+      middleUp &&
+      dist2D(wrist, middleTip, aspectRatio) > dist2D(wrist, indexTip, aspectRatio) * 0.78
+    ) {
       return GESTURES.MOVE;
     }
 
-    // 4. Index Finger ONLY (Pointing hand) -> DRAW
-    // We only require index to be up and middle to be down to trigger DRAW.
-    // This allows ring and pinky fingers to relax, preventing dropouts.
-    if (indexUp && !middleUp) {
+    // 4. Index finger extended (with relaxed middle/ring/pinky ignored) -> DRAW
+    if (indexUp) {
       return GESTURES.DRAW;
     }
 
     return GESTURES.IDLE;
   }
 
-  update(landmarks) {
-    const detected = this.detectGesture(landmarks);
-    
+  update(landmarks, aspectRatio = 1) {
+    const detected = this.detectGesture(landmarks, aspectRatio);
     let resolvedGesture = detected;
 
-    // Debounce the destructive CLEAR gesture (fist shape)
+    // Debounce destructive CLEAR (fist)
     if (detected === GESTURES.CLEAR) {
       this.clearFrameCount++;
+      this.eraseFrameCount = 0;
       if (this.clearFrameCount < this.clearFramesRequired) {
-        // Fallback to IDLE to stop active drawing instantly without clearing the canvas yet
         resolvedGesture = GESTURES.IDLE;
       }
     } else {
       this.clearFrameCount = 0;
+    }
+
+    // Confirm ERASE across consecutive frames (stricter when mid-DRAW)
+    if (detected === GESTURES.ERASE) {
+      this.eraseFrameCount++;
+      const requiredEraseFrames = this.currentGesture === GESTURES.DRAW
+        ? this.eraseFramesRequired + 1
+        : this.eraseFramesRequired;
+      if (this.eraseFrameCount < requiredEraseFrames) {
+        resolvedGesture = this.currentGesture === GESTURES.DRAW ? GESTURES.DRAW : GESTURES.IDLE;
+      }
+    } else {
+      this.eraseFrameCount = 0;
+    }
+
+    // Hold DRAW across brief 1-4 frame classification wobbles (unless intentionally making a fist or confirmed erase)
+    if (this.currentGesture === GESTURES.DRAW) {
+      if (resolvedGesture === GESTURES.DRAW) {
+        this.drawReleaseCount = 0;
+      } else if (resolvedGesture === GESTURES.ERASE || resolvedGesture === GESTURES.CLEAR || this.clearFrameCount >= 2) {
+        this.drawReleaseCount = 0;
+        if (this.clearFrameCount >= 2 && resolvedGesture !== GESTURES.CLEAR) {
+          resolvedGesture = GESTURES.IDLE;
+        }
+      } else {
+        this.drawReleaseCount++;
+        if (this.drawReleaseCount <= this.drawReleaseFramesRequired) {
+          resolvedGesture = GESTURES.DRAW;
+        } else {
+          this.drawReleaseCount = 0;
+        }
+      }
+    } else {
+      this.drawReleaseCount = 0;
     }
 
     if (resolvedGesture !== this.currentGesture) {
@@ -100,6 +229,7 @@ export class GestureController {
       this.currentGesture = resolvedGesture;
       this.gestureStartTime = Date.now();
     }
+
     return this.currentGesture;
   }
 }
