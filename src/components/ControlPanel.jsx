@@ -15,6 +15,7 @@ import {
   Box,
   Grid
 } from 'lucide-react';
+import { getVideoRenderRect } from '../modules/videoCoords';
 
 const COLORS = [
   '#06b6d4', // Sophisticated Cyan
@@ -63,21 +64,29 @@ const ControlPanel = ({
       const rect = container.getBoundingClientRect();
       const videoWidth = video.videoWidth;
       const videoHeight = video.videoHeight;
-      const windowWidth = window.innerWidth;
-      const windowHeight = window.innerHeight;
+      const { offsetX, offsetY, renderWidth, renderHeight } = getVideoRenderRect(
+        window.innerWidth,
+        window.innerHeight,
+        videoWidth,
+        videoHeight
+      );
 
-      const scale = Math.max(windowWidth / videoWidth, windowHeight / videoHeight);
+      if (renderWidth <= 0 || renderHeight <= 0) return;
 
-      const cropX = (videoWidth - windowWidth / scale) / 2;
-      const cropY = (videoHeight - windowHeight / scale) / 2;
+      const intersectLeft = Math.max(rect.left, offsetX);
+      const intersectRight = Math.min(rect.right, offsetX + renderWidth);
+      const intersectTop = Math.max(rect.top, offsetY);
+      const intersectBottom = Math.min(rect.bottom, offsetY + renderHeight);
 
-      const screenLeftUnmirrored = windowWidth - rect.right;
-      const screenRightUnmirrored = windowWidth - rect.left;
+      if (intersectRight <= intersectLeft || intersectBottom <= intersectTop) {
+        setRawIsLightBg(false);
+        return;
+      }
 
-      const videoXStart = Math.max(0, cropX + screenLeftUnmirrored / scale);
-      const videoXEnd = Math.min(videoWidth, cropX + screenRightUnmirrored / scale);
-      const videoYStart = Math.max(0, cropY + rect.top / scale);
-      const videoYEnd = Math.min(videoHeight, cropY + rect.bottom / scale);
+      const videoXStart = Math.max(0, (1 - (intersectRight - offsetX) / renderWidth) * videoWidth);
+      const videoXEnd = Math.min(videoWidth, (1 - (intersectLeft - offsetX) / renderWidth) * videoWidth);
+      const videoYStart = Math.max(0, ((intersectTop - offsetY) / renderHeight) * videoHeight);
+      const videoYEnd = Math.min(videoHeight, ((intersectBottom - offsetY) / renderHeight) * videoHeight);
 
       const width = videoXEnd - videoXStart;
       const height = videoYEnd - videoYStart;
@@ -134,6 +143,7 @@ const ControlPanel = ({
   return (
     <div
       ref={containerRef}
+      data-ui-panel="true"
       className={isLightBg ? 'light-theme' : ''}
       style={{
         position: 'fixed',
