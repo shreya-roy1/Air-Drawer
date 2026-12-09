@@ -11,11 +11,16 @@ export class TransformEngine {
     this.selectedStrokeId = null;
     this.lastX = null;
     this.lastY = null;
-    this.moveThreshold = 60; // px distance to grab
+    this.moveThreshold = 140; // px distance to grab
 
-    // Inertia
+    // Track active mode so snapRotation only fires after CTRL_ROTATE
+    this.activeMode = null;
+    this.hasRotated = false;
+
+    // Inertia (stored in world units)
     this.velocityX = 0;
     this.velocityY = 0;
+    this.velocityZ = 0;
     this.inertiaDecay = 0.92;
     this.inertiaActive = false;
     this._inertiaFrame = null;
@@ -25,31 +30,50 @@ export class TransformEngine {
   // SELECTION
   // ========================
 
-  selectNearest(x, y) {
-    if (this.selectedStrokeId !== null) return; // already holding
+  selectNearest(x, y, projectFn = null, { fallbackNearest = false } = {}) {
+    if (this.selectedStrokeId !== null) return;
 
-    // Hit-test against transformed (visually rendered) positions
-    let closestId = null;
-    let closestDist = this.moveThreshold;
+    let closestWithinThresholdId = null;
+    let closestWithinThresholdDist = this.moveThreshold;
+    let closestOverallId = null;
+    let closestOverallDist = Infinity;
 
     for (const stroke of this.strokeManager.getAllStrokes()) {
       const tPoints = TransformEngine.getTransformedPoints(stroke);
-      for (let i = 0; i < tPoints.length - 1; i++) {
-        const dist = this._distToSegment(x, y, tPoints[i].x, tPoints[i].y, tPoints[i+1].x, tPoints[i+1].y);
-        if (dist < closestDist) {
-          closestDist = dist;
-          closestId = stroke.id;
+      const pts = projectFn ? tPoints.map((pt) => projectFn(pt)) : tPoints;
+
+      for (let i = 0; i < pts.length - 1; i++) {
+        const dist = this._distToSegment(x, y, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y);
+        if (dist < closestOverallDist) {
+          closestOverallDist = dist;
+          closestOverallId = stroke.id;
+        }
+        if (dist < closestWithinThresholdDist) {
+          closestWithinThresholdDist = dist;
+          closestWithinThresholdId = stroke.id;
         }
       }
-      if (tPoints.length === 1) {
-        const dx = x - tPoints[0].x, dy = y - tPoints[0].y;
-        const dist = Math.sqrt(dx*dx + dy*dy);
-        if (dist < closestDist) { closestDist = dist; closestId = stroke.id; }
+      if (pts.length === 1) {
+        const dx = x - pts[0].x;
+        const dy = y - pts[0].y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < closestOverallDist) {
+          closestOverallDist = dist;
+          closestOverallId = stroke.id;
+        }
+        if (dist < closestWithinThresholdDist) {
+          closestWithinThresholdDist = dist;
+          closestWithinThresholdId = stroke.id;
+        }
       }
     }
 
-    if (closestId !== null) {
-      this.selectedStrokeId = closestId;
+    const chosenId = closestWithinThresholdId !== null
+      ? closestWithinThresholdId
+      : (fallbackNearest ? closestOverallId : null);
+
+    if (chosenId !== null) {
+      this.selectedStrokeId = chosenId;
       this.lastX = x;
       this.lastY = y;
       this._stopInertia();
@@ -57,11 +81,13 @@ export class TransformEngine {
   }
 
   _distToSegment(px, py, x1, y1, x2, y2) {
-    const dx = x2 - x1, dy = y2 - y1;
-    if (dx === 0 && dy === 0) return Math.sqrt((px-x1)**2 + (py-y1)**2);
-    const t = Math.max(0, Math.min(1, ((px-x1)*dx + (py-y1)*dy) / (dx*dx + dy*dy)));
-    const nx = x1 + t*dx, ny = y1 + t*dy;
-    return Math.sqrt((px-nx)**2 + (py-ny)**2);
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    if (dx === 0 && dy === 0) return Math.sqrt((px - x1) ** 2 + (py - y1) ** 2);
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy)));
+    const nx = x1 + t * dx;
+    const ny = y1 + t * dy;
+    return Math.sqrt((px - nx) ** 2 + (py - ny) ** 2);
   }
 
   getSelectedStrokeId() {
@@ -72,9 +98,11 @@ export class TransformEngine {
   // MOVE
   // ========================
 
-  handleMove(x, y) {
+  handleMove(x, y, projectFn = null, globalRotation = null, { fallbackNearest = false } = {}) {
+    this.activeMode = 'CTRL_MOVE';
+
     if (this.selectedStrokeId === null) {
-      this.selectNearest(x, y);
+      this.selectNearest(x, y, projectFn, { fallbackNearest });
       return;
     }
 
@@ -82,16 +110,47 @@ export class TransformEngine {
     if (!stroke) return;
 
     if (this.lastX !== null && this.lastY !== null) {
-      const dx = x - this.lastX;
-      const dy = y - this.lastY;
-      stroke.transform.tx += dx;
-      stroke.transform.ty += dy;
+      const dxScreen = x - this.lastX;
+      const dyScreen = y - this.lastY;
+
+      // Approximate perspective scale at stroke center so screen delta matches world motion
+      let projScale = 1;
+      if (projectFn && stroke.points.length > 0) {
+        const tPts = TransformEngine.getTransformedPoints(stroke);
+        const mid = tPts[Math.floor(tPts.length / 2)];
+        const projected = projectFn(mid);
+        if (projected?.scale > 0.1) {
+          projScale = projected.scale;
+        }
+      }
+
+      const sx = dxScreen / projScale;
+      const sy = dyScreen / projScale;
+
+      // Convert camera-space delta into world-space delta via inverse of globalRotation
+      const rotX = globalRotation?.x || 0;
+      const rotY = globalRotation?.y || 0;
+      const cosX = Math.cos(rotX);
+      const sinX = Math.sin(rotX);
+      const cosY = Math.cos(rotY);
+      const sinY = Math.sin(rotY);
+
+      const y1 = sy * cosX;
+      const z1 = -sy * sinX;
+      const dxWorld = sx * cosY - z1 * sinY;
+      const dyWorld = y1;
+      const dzWorld = sx * sinY + z1 * cosY;
+
+      stroke.transform.tx += dxWorld;
+      stroke.transform.ty += dyWorld;
+      stroke.transform.tz = (stroke.transform.tz || 0) + dzWorld;
       this.onTransformChange?.(stroke.id, stroke.transform);
 
-      // Track velocity for inertia
-      this.velocityX = dx;
-      this.velocityY = dy;
+      this.velocityX = dxWorld;
+      this.velocityY = dyWorld;
+      this.velocityZ = dzWorld;
     }
+
     this.lastX = x;
     this.lastY = y;
   }
@@ -101,17 +160,14 @@ export class TransformEngine {
   // ========================
 
   handleScale(pinchDelta) {
+    this.activeMode = 'CTRL_SCALE';
     if (this.selectedStrokeId === null) return;
 
     const stroke = this.strokeManager.getStroke(this.selectedStrokeId);
     if (!stroke) return;
 
-    // pinchDelta is the change in normalized pinch distance
-    // Multiply by a sensitivity factor to make it feel responsive
-    const scaleFactor = 1 + (pinchDelta * 8);
+    const scaleFactor = Math.max(0.85, Math.min(1.18, 1 + (pinchDelta * 3.5)));
     stroke.transform.scale *= scaleFactor;
-
-    // Clamp scale
     stroke.transform.scale = Math.max(0.1, Math.min(5, stroke.transform.scale));
     this.onTransformChange?.(stroke.id, stroke.transform);
   }
@@ -121,6 +177,8 @@ export class TransformEngine {
   // ========================
 
   handleRotate(angleDelta) {
+    this.activeMode = 'CTRL_ROTATE';
+    this.hasRotated = true;
     if (this.selectedStrokeId === null) return;
 
     const stroke = this.strokeManager.getStroke(this.selectedStrokeId);
@@ -138,7 +196,7 @@ export class TransformEngine {
     const stroke = this.strokeManager.getStroke(this.selectedStrokeId);
     if (!stroke) return;
 
-    const snap = Math.PI / 4; // 45 degrees
+    const snap = Math.PI / 4;
     stroke.transform.rotation = Math.round(stroke.transform.rotation / snap) * snap;
     this.onTransformChange?.(stroke.id, stroke.transform);
   }
@@ -149,11 +207,14 @@ export class TransformEngine {
 
   releaseAll() {
     if (this.selectedStrokeId !== null) {
-      // Snap rotation on release
-      this.snapRotation();
+      if (this.hasRotated) {
+        this.snapRotation();
+      }
 
-      // Start inertia if there's velocity
-      if (Math.abs(this.velocityX) > 0.5 || Math.abs(this.velocityY) > 0.5) {
+      if (
+        this.activeMode === 'CTRL_MOVE' &&
+        (Math.abs(this.velocityX) > 0.5 || Math.abs(this.velocityY) > 0.5 || Math.abs(this.velocityZ) > 0.5)
+      ) {
         this._startInertia();
       }
     }
@@ -161,6 +222,8 @@ export class TransformEngine {
     this.selectedStrokeId = null;
     this.lastX = null;
     this.lastY = null;
+    this.activeMode = null;
+    this.hasRotated = false;
   }
 
   _startInertia() {
@@ -176,12 +239,18 @@ export class TransformEngine {
 
       this.velocityX *= this.inertiaDecay;
       this.velocityY *= this.inertiaDecay;
+      this.velocityZ *= this.inertiaDecay;
 
       stroke.transform.tx += this.velocityX;
       stroke.transform.ty += this.velocityY;
+      stroke.transform.tz = (stroke.transform.tz || 0) + this.velocityZ;
       this.onTransformChange?.(stroke.id, stroke.transform);
 
-      if (Math.abs(this.velocityX) < 0.1 && Math.abs(this.velocityY) < 0.1) {
+      if (
+        Math.abs(this.velocityX) < 0.1 &&
+        Math.abs(this.velocityY) < 0.1 &&
+        Math.abs(this.velocityZ) < 0.1
+      ) {
         this.inertiaActive = false;
         return;
       }
@@ -200,6 +269,7 @@ export class TransformEngine {
     }
     this.velocityX = 0;
     this.velocityY = 0;
+    this.velocityZ = 0;
   }
 
   // ========================
@@ -207,10 +277,10 @@ export class TransformEngine {
   // ========================
 
   static getTransformedPoints(stroke) {
-    const { tx, ty, scale, rotation } = stroke.transform;
-    
-    // Calculate center of original points
-    let cx = 0, cy = 0;
+    const { tx = 0, ty = 0, tz = 0, scale = 1, rotation = 0 } = stroke.transform;
+
+    let cx = 0;
+    let cy = 0;
     for (const p of stroke.points) {
       cx += p.x;
       cy += p.y;
@@ -218,26 +288,20 @@ export class TransformEngine {
     cx /= stroke.points.length;
     cy /= stroke.points.length;
 
-    return stroke.points.map(p => {
-      // Translate to origin
-      let x = p.x - cx;
-      let y = p.y - cy;
+    const cos = Math.cos(rotation);
+    const sin = Math.sin(rotation);
 
-      // Scale
-      x *= scale;
-      y *= scale;
+    return stroke.points.map((p) => {
+      const x = (p.x - cx) * scale;
+      const y = (p.y - cy) * scale;
 
-      // Rotate
-      const cos = Math.cos(rotation);
-      const sin = Math.sin(rotation);
       const rx = x * cos - y * sin;
       const ry = x * sin + y * cos;
 
-      // Translate back + apply position offset
       return {
         x: rx + cx + tx,
         y: ry + cy + ty,
-        z: p.z,
+        z: (p.z ?? 0) + tz,
       };
     });
   }

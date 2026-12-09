@@ -1,4 +1,5 @@
 import { TransformEngine } from './transformEngine';
+import { mapLandmarkToScreen } from './videoCoords';
 
 export class DrawingEngine {
   constructor(canvas) {
@@ -49,6 +50,41 @@ export class DrawingEngine {
   }
 
   /**
+   * Exact inverse of projectPoint: convert screen (screenX, screenY) at camera-space depth zCam
+   * into world (x, y, z) coordinates so newly drawn ink sits directly under the fingertip cursor.
+   */
+  unprojectPoint(screenX, screenY, zCam, width, height, rotX, rotY) {
+    const cx = width / 2;
+    const cy = height / 2;
+    const f = width * 0.85;
+    const scale = f / Math.max(40, f + zCam);
+
+    const x2 = (screenX - cx) / scale;
+    const y2 = (screenY - cy) / scale;
+    const z2 = zCam;
+
+    // Inverse X-axis rotation (-rotX)
+    const cosX = Math.cos(rotX);
+    const sinX = Math.sin(rotX);
+    const x1 = x2;
+    const y1 = y2 * cosX + z2 * sinX;
+    const z1 = -y2 * sinX + z2 * cosX;
+
+    // Inverse Y-axis rotation (-rotY)
+    const cosY = Math.cos(rotY);
+    const sinY = Math.sin(rotY);
+    const px = x1 * cosY - z1 * sinY;
+    const py = y1;
+    const pz = x1 * sinY + z1 * cosY;
+
+    return {
+      x: cx + px,
+      y: cy + py,
+      z: pz,
+    };
+  }
+
+  /**
    * Draw a full 3D receding wireframe grid room/tunnel covering the entire viewport.
    */
   drawGrid(width, height, estimatedZ, handX, handY, rotX, rotY, gridVisible) {
@@ -93,7 +129,7 @@ export class DrawingEngine {
 
       const f = width * 0.85;
       const zScale = (z2 + f) * estZ / 5.0;
-      const projScale = f / Math.max(10, zScale);
+      const projScale = f / Math.max(40, zScale);
 
       return {
         x: cx + x2 * scaleFactor * projScale,
@@ -168,53 +204,64 @@ export class DrawingEngine {
 
   /**
    * Draw a subtle, semi-transparent 3D wireframe skeletal mesh of the hand directly
-   * on the main canvas aligning with the user's physical hand coordinates.
+   * on the main canvas aligning 1:1 with the rendered video feed and GestureInterpreter roles.
    */
-  drawHandMesh(width, height, trackingResults) {
-    if (!trackingResults || !trackingResults.multiHandLandmarks) return;
+  drawHandMesh(width, height, trackingResults, primaryHand = null, secondaryHand = null, videoDimensions = null) {
+    const handsToDraw = [];
+
+    if (primaryHand?.landmarks) {
+      handsToDraw.push({ landmarks: primaryHand.landmarks, isPrimary: true });
+    }
+    if (secondaryHand?.landmarks) {
+      handsToDraw.push({ landmarks: secondaryHand.landmarks, isPrimary: false });
+    }
+
+    if (handsToDraw.length === 0 && trackingResults?.multiHandLandmarks) {
+      const singleHand = trackingResults.multiHandLandmarks.length === 1;
+      trackingResults.multiHandLandmarks.forEach((landmarks, idx) => {
+        const handedness = trackingResults.multiHandedness?.[idx];
+        const isPrimary = singleHand || handedness?.label === 'Left';
+        handsToDraw.push({ landmarks, isPrimary });
+      });
+    }
+
+    if (handsToDraw.length === 0) return;
 
     const ctx = this.ctx;
+    const meshConnections = [
+      // Standard fingers
+      [0, 1], [1, 2], [2, 3], [3, 4],
+      [0, 5], [5, 6], [6, 7], [7, 8],
+      [9, 10], [10, 11], [11, 12],
+      [13, 14], [14, 15], [15, 16],
+      [0, 17], [17, 18], [18, 19], [19, 20],
+      // Palm boundaries & cross webbing
+      [5, 9], [9, 13], [13, 17],
+      [1, 5], [2, 5],
+      // Knuckle PIP cross lines
+      [6, 10], [10, 14], [14, 18],
+      // Knuckle DIP cross lines
+      [7, 11], [11, 15], [15, 19],
+      // Fingertip cross lines
+      [8, 12], [12, 16], [16, 20]
+    ];
 
-    trackingResults.multiHandLandmarks.forEach((landmarks, idx) => {
-      const handedness = trackingResults.multiHandedness?.[idx];
-      const isPrimary = handedness?.label === 'Left'; // MediaPipe 'Left' = User's Right (Primary)
-
+    handsToDraw.forEach(({ landmarks, isPrimary }) => {
       ctx.save();
 
-      // Skeletal connections forming a detailed geometric cage/mesh
-      const meshConnections = [
-        // Standard fingers
-        [0, 1], [1, 2], [2, 3], [3, 4],
-        [0, 5], [5, 6], [6, 7], [7, 8],
-        [9, 10], [10, 11], [11, 12],
-        [13, 14], [14, 15], [15, 16],
-        [0, 17], [17, 18], [18, 19], [19, 20],
-        // Palm boundaries & cross webbing
-        [5, 9], [9, 13], [13, 17],
-        [1, 5], [2, 5],
-        // Knuckle PIP cross lines (Index to Middle, Middle to Ring, etc.)
-        [6, 10], [10, 14], [14, 18],
-        // Knuckle DIP cross lines
-        [7, 11], [11, 15], [15, 19],
-        // Fingertip cross lines
-        [8, 12], [12, 16], [16, 20]
-      ];
-
-      // Draw mesh wireframe lines
       ctx.beginPath();
       meshConnections.forEach(([i, j]) => {
-        const pt1 = { x: (1 - landmarks[i].x) * width, y: landmarks[i].y * height };
-        const pt2 = { x: (1 - landmarks[j].x) * width, y: landmarks[j].y * height };
+        const pt1 = mapLandmarkToScreen(landmarks[i], width, height, videoDimensions);
+        const pt2 = mapLandmarkToScreen(landmarks[j], width, height, videoDimensions);
         ctx.moveTo(pt1.x, pt1.y);
         ctx.lineTo(pt2.x, pt2.y);
       });
-      ctx.strokeStyle = isPrimary ? 'rgba(6, 182, 212, 0.25)' : 'rgba(249, 115, 22, 0.25)'; // Cyan / Orange
+      ctx.strokeStyle = isPrimary ? 'rgba(6, 182, 212, 0.25)' : 'rgba(249, 115, 22, 0.25)';
       ctx.lineWidth = 1;
       ctx.stroke();
 
-      // Draw glowing joint points
       landmarks.forEach((lm) => {
-        const pt = { x: (1 - lm.x) * width, y: lm.y * height };
+        const pt = mapLandmarkToScreen(lm, width, height, videoDimensions);
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, 3, 0, 2 * Math.PI);
         ctx.fillStyle = isPrimary ? '#06b6d4' : '#f97316';
@@ -228,6 +275,84 @@ export class DrawingEngine {
   }
 
   /**
+   * Draw fingertip cursor indicators directly on the 60fps canvas to avoid per-frame DOM re-renders.
+   */
+  drawFingertipIndicators(width, height, primary, secondary, settings, videoDimensions = null) {
+    const ctx = this.ctx;
+    const drawColor = settings?.color || '#00ffff';
+
+    if (primary?.fingertips && primary.fingertips.length > 0) {
+      primary.fingertips.forEach((tip, i) => {
+        if (!tip) return;
+        const { x, y } = mapLandmarkToScreen(tip, width, height, videoDimensions);
+
+        ctx.save();
+        ctx.beginPath();
+
+        if (i === 1) {
+          if (primary.gesture === 'ERASE') {
+            ctx.arc(x, y, 30, 0, 2 * Math.PI);
+            ctx.strokeStyle = 'rgba(255, 50, 50, 0.8)';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          } else {
+            const depthFactor = primary.landmark ? (primary.landmark.z + 1.0) / 1.35 : 0.6;
+            const clampedFactor = Math.max(0.4, Math.min(1.4, depthFactor));
+            const radius = 7 * clampedFactor;
+            ctx.globalAlpha = Math.max(0.4, Math.min(1.0, 0.3 + 0.7 * clampedFactor));
+            ctx.arc(x, y, radius, 0, 2 * Math.PI);
+            ctx.fillStyle = drawColor;
+            ctx.fill();
+          }
+        } else {
+          ctx.globalAlpha = 0.3;
+          ctx.arc(x, y, 3, 0, 2 * Math.PI);
+          ctx.fillStyle = drawColor;
+          ctx.fill();
+        }
+
+        ctx.restore();
+      });
+    }
+
+    if (secondary?.fingertips && secondary.fingertips.length > 0) {
+      secondary.fingertips.forEach((tip, i) => {
+        if (!tip) return;
+        const { x, y } = mapLandmarkToScreen(tip, width, height, videoDimensions);
+
+        ctx.save();
+        ctx.beginPath();
+
+        if (i === 1) {
+          let strokeColor = 'rgba(255, 165, 0, 0.5)';
+          if (secondary.gesture === 'CTRL_MOVE') {
+            strokeColor = 'rgba(100, 180, 255, 0.9)';
+          } else if (secondary.gesture === 'CTRL_SCALE') {
+            strokeColor = 'rgba(0, 255, 200, 0.9)';
+          } else if (secondary.gesture === 'CTRL_ROTATE') {
+            strokeColor = 'rgba(255, 165, 0, 0.9)';
+          } else if (secondary.gesture === 'CTRL_CLOSED_FIST') {
+            strokeColor = 'rgba(255, 80, 80, 0.9)';
+          }
+          ctx.globalAlpha = 0.8;
+          ctx.arc(x, y, 7, 0, 2 * Math.PI);
+          ctx.strokeStyle = strokeColor;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        } else {
+          ctx.globalAlpha = 0.3;
+          ctx.arc(x, y, 3, 0, 2 * Math.PI);
+          ctx.strokeStyle = 'rgba(255, 165, 0, 0.5)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      });
+    }
+  }
+
+  /**
    * @param {Array} strokes - All committed strokes
    * @param {Object|null} currentPath - The in-progress drawing path
    * @param {number|null} selectedStrokeId - ID of stroke selected by control hand
@@ -238,6 +363,11 @@ export class DrawingEngine {
    * @param {number} handX - X coordinate from dominant hand
    * @param {number} handY - Y coordinate from dominant hand
    * @param {Object} trackingResults - Raw MediaPipe tracking results
+   * @param {Object|null} primaryHand - Interpreted primary hand data
+   * @param {Object|null} secondaryHand - Interpreted secondary hand data
+   * @param {Object|null} settings - Brush settings
+   * @param {Object|null} videoDimensions - Active video dimensions { width, height }
+   * @param {boolean} gesturesEnabled - Whether hand tracking overlays/cursors should be drawn
    */
   draw(
     strokes,
@@ -249,7 +379,12 @@ export class DrawingEngine {
     estimatedZ = 5.0,
     handX = null,
     handY = null,
-    trackingResults = null
+    trackingResults = null,
+    primaryHand = null,
+    secondaryHand = null,
+    settings = null,
+    videoDimensions = null,
+    gesturesEnabled = true
   ) {
     this.clearCanvas();
     const ctx = this.ctx;
@@ -294,8 +429,16 @@ export class DrawingEngine {
       }
 
       ctx.moveTo(projectedPoints[0].x, projectedPoints[0].y);
-      for (let i = 1; i < projectedPoints.length; i++) {
-        ctx.lineTo(projectedPoints[i].x, projectedPoints[i].y);
+      if (projectedPoints.length === 2) {
+        ctx.lineTo(projectedPoints[1].x, projectedPoints[1].y);
+      } else {
+        for (let i = 1; i < projectedPoints.length - 1; i++) {
+          const midX = (projectedPoints[i].x + projectedPoints[i + 1].x) * 0.5;
+          const midY = (projectedPoints[i].y + projectedPoints[i + 1].y) * 0.5;
+          ctx.quadraticCurveTo(projectedPoints[i].x, projectedPoints[i].y, midX, midY);
+        }
+        const last = projectedPoints[projectedPoints.length - 1];
+        ctx.lineTo(last.x, last.y);
       }
 
       ctx.strokeStyle = stroke.color;
@@ -326,8 +469,11 @@ export class DrawingEngine {
       ctx.restore();
     });
 
-    // 3. Draw subtle transparent 3D wireframe skeletal mesh overlay over active hands
-    this.drawHandMesh(width, height, trackingResults);
+    // 3. Draw hand skeleton mesh & fingertip cursors only while gestures are enabled
+    if (gesturesEnabled) {
+      this.drawHandMesh(width, height, trackingResults, primaryHand, secondaryHand, videoDimensions);
+      this.drawFingertipIndicators(width, height, primaryHand, secondaryHand, settings, videoDimensions);
+    }
   }
 
   /**
