@@ -1,3 +1,5 @@
+import { TransformEngine } from './transformEngine';
+
 export class StrokeManager {
   constructor() {
     this.strokes = [];
@@ -12,7 +14,7 @@ export class StrokeManager {
       color,
       lineWidth,
       glowIntensity,
-      transform: { tx: 0, ty: 0, scale: 1, rotation: 0 },
+      transform: { tx: 0, ty: 0, tz: 0, scale: 1, rotation: 0 },
     };
     this.strokes.push(newStroke);
     this.redoStack = []; // Clear redo stack on new action
@@ -41,11 +43,11 @@ export class StrokeManager {
     this.redoStack = [];
   }
 
-  // Returns array of strokes that intersect with the given circle (x, y, radius)
-  findIntersectingStrokes(x, y, radius) {
+  // Returns array of strokes that intersect with the given circle (x, y, radius) in screen space
+  findIntersectingStrokes(x, y, radius, projectFn = null) {
     const hits = [];
     for (const stroke of this.strokes) {
-      if (this._doesStrokeIntersectCircle(stroke, x, y, radius)) {
+      if (this._doesStrokeIntersectCircle(stroke, x, y, radius, projectFn)) {
         hits.push(stroke.id);
       }
     }
@@ -106,24 +108,27 @@ export class StrokeManager {
 
   // --- Internal Math Helpers ---
 
-  _doesStrokeIntersectCircle(stroke, cx, cy, radius) {
-    for (let i = 0; i < stroke.points.length - 1; i++) {
+  _doesStrokeIntersectCircle(stroke, cx, cy, radius, projectFn = null) {
+    const basePoints = stroke.transform
+      ? TransformEngine.getTransformedPoints(stroke)
+      : stroke.points;
+    const pts = projectFn ? basePoints.map((pt) => projectFn(pt)) : basePoints;
+
+    for (let i = 0; i < pts.length - 1; i++) {
       const dist = this._distanceToSegment(
         cx, cy,
-        stroke.points[i].x, stroke.points[i].y,
-        stroke.points[i + 1].x, stroke.points[i + 1].y
+        pts[i].x, pts[i].y,
+        pts[i + 1].x, pts[i + 1].y
       );
 
-      // Account for line width in intersection check.
-      // E.g., if a line is 10px wide, and radius is 15px, they intersect if dist <= 20
       if (dist <= radius + (stroke.lineWidth / 2)) {
         return true;
       }
     }
 
-    if (stroke.points.length === 1) {
-      const dx = cx - stroke.points[0].x;
-      const dy = cy - stroke.points[0].y;
+    if (pts.length === 1) {
+      const dx = cx - pts[0].x;
+      const dy = cy - pts[0].y;
       const dist = Math.sqrt(dx * dx + dy * dy);
       if (dist <= radius + (stroke.lineWidth / 2)) return true;
     }
