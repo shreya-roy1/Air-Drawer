@@ -1,9 +1,10 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
-
 :root {
   color-scheme: dark;
+}
+
+::selection {
+  background-color: #a855f7;
+  color: #ffffff;
 }
 
 body {
