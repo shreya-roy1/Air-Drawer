@@ -164,8 +164,8 @@ const CameraView = ({ onResults, onStatusChange, onVideoDimensionsChange }) => {
         const stream = await navigator.mediaDevices.getUserMedia({
           video: {
             aspectRatio: { ideal: 16 / 9 },
-            width: { ideal: 960 },
-            height: { ideal: 540 },
+            width: { ideal: 640 },
+            height: { ideal: 360 },
             frameRate: { ideal: 30, max: 30 },
             facingMode: 'user',
           },
@@ -303,7 +303,7 @@ const CameraView = ({ onResults, onStatusChange, onVideoDimensionsChange }) => {
         height: '100vh',
         overflow: 'hidden',
         zIndex: 0,
-        background: 'radial-gradient(circle at center, #111827 0%, #030712 100%)',
+        background: '#141417',
       }}
     >
       <video
@@ -320,41 +320,41 @@ const CameraView = ({ onResults, onStatusChange, onVideoDimensionsChange }) => {
         }}
       />
 
-      {/* Lightweight dark tint overlay instead of expensive full-screen CSS blur filter */}
+      {/* Lightweight Charcoal tint overlay with no CSS blur filter on <video> */}
       <div
         style={{
           position: 'absolute',
           inset: 0,
-          background: 'rgba(3, 7, 18, 0.45)',
+          background: 'rgba(20, 20, 23, 0.42)',
           pointerEvents: 'none',
         }}
       />
 
       {(status.state === 'requesting_camera' || status.state === 'loading_model') && (
         <div
-          className="glass-meta"
+          className="glass-meta font-mono-premium"
           style={{
             position: 'fixed',
-            top: '24px',
-            left: '24px',
+            top: '20px',
+            left: '20px',
             zIndex: 45,
             display: 'flex',
             alignItems: 'center',
-            gap: '10px',
-            padding: '10px 16px',
-            borderRadius: '999px',
-            fontSize: '13px',
-            color: 'rgba(255, 255, 255, 0.85)',
+            gap: '8px',
+            padding: '7px 12px',
+            borderRadius: '6px',
+            fontSize: '11px',
+            letterSpacing: '0.06em',
+            color: '#EDE7F3',
             pointerEvents: 'none',
           }}
         >
           <span
             style={{
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%',
-              backgroundColor: '#06b6d4',
-              boxShadow: '0 0 8px #06b6d4',
+              width: '6px',
+              height: '6px',
+              borderRadius: '2px',
+              backgroundColor: '#D4AF37',
             }}
           />
           <span>{status.message}</span>
@@ -363,23 +363,23 @@ const CameraView = ({ onResults, onStatusChange, onVideoDimensionsChange }) => {
 
       {status.state === 'frame_error' && (
         <div
-          className="glass-meta"
+          className="glass-meta font-mono-premium"
           style={{
             position: 'fixed',
-            top: '68px',
-            left: '24px',
+            top: '58px',
+            left: '20px',
             zIndex: 45,
             display: 'flex',
             alignItems: 'center',
             gap: '8px',
-            padding: '8px 14px',
-            borderRadius: '999px',
-            fontSize: '12px',
-            color: '#fbbf24',
+            padding: '7px 12px',
+            borderRadius: '6px',
+            fontSize: '11px',
+            color: '#D4AF37',
             pointerEvents: 'none',
           }}
         >
-          <AlertTriangle size={14} />
+          <AlertTriangle size={13} />
           <span>{status.message}</span>
         </div>
       )}
@@ -393,23 +393,23 @@ const CameraView = ({ onResults, onStatusChange, onVideoDimensionsChange }) => {
             left: '50%',
             transform: 'translate(-50%, -50%)',
             zIndex: 45,
-            maxWidth: '420px',
-            width: 'calc(100vw - 48px)',
+            maxWidth: '400px',
+            width: 'calc(100vw - 40px)',
             padding: '24px',
-            borderRadius: '20px',
+            borderRadius: '6px',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             textAlign: 'center',
-            gap: '14px',
+            gap: '12px',
             pointerEvents: 'auto',
           }}
         >
-          <CameraOff size={28} style={{ color: '#f43f5e' }} />
-          <div style={{ fontSize: '16px', fontWeight: 700, color: '#fff' }}>
+          <CameraOff size={24} style={{ color: '#D4AF37' }} />
+          <div style={{ fontSize: '15px', fontWeight: 700, color: '#EDE7F3', letterSpacing: '0.02em' }}>
             Camera / Tracking Unavailable
           </div>
-          <div style={{ fontSize: '13px', lineHeight: 1.5, color: 'rgba(255, 255, 255, 0.72)' }}>
+          <div style={{ fontSize: '12.5px', lineHeight: 1.5, color: '#A894B5' }}>
             {status.message}
           </div>
           <button
@@ -419,17 +419,19 @@ const CameraView = ({ onResults, onStatusChange, onVideoDimensionsChange }) => {
               display: 'inline-flex',
               alignItems: 'center',
               gap: '8px',
-              padding: '10px 18px',
-              borderRadius: '12px',
+              padding: '9px 16px',
+              borderRadius: '6px',
               border: 'none',
-              background: '#06b6d4',
-              color: '#030712',
+              background: '#D4AF37',
+              color: '#141417',
               fontWeight: 700,
-              fontSize: '13px',
+              fontSize: '12px',
+              letterSpacing: '0.06em',
+              textTransform: 'uppercase',
               cursor: 'pointer',
             }}
           >
-            <RefreshCw size={15} />
+            <RefreshCw size={14} />
             Retry Camera
           </button>
         </div>

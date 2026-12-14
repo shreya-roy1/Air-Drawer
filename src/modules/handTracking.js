@@ -1,4 +1,5 @@
 let handsScriptPromise = null;
+let warmupPromise = null;
 
 function getAssetBaseUrl() {
   if (typeof document !== 'undefined' && document.baseURI) {
@@ -95,7 +96,29 @@ export class HandTracker {
         }
       });
 
-      await hands.initialize();
+      try {
+        await hands.initialize();
+      } catch (err) {
+        const message = err?.message || String(err);
+        if (
+          typeof window !== 'undefined' &&
+          typeof window.createMediapipeSolutionsWasm !== 'function'
+        ) {
+          throw new Error(
+            'MediaPipe Hands WASM runtime failed to load. Check /mediapipe/hands/ assets and reload.'
+          );
+        }
+        throw new Error(`MediaPipe Hands failed to initialize: ${message}`);
+      }
+
+      if (
+        typeof window !== 'undefined' &&
+        typeof window.createMediapipeSolutionsWasm !== 'function'
+      ) {
+        throw new Error(
+          'MediaPipe Hands WASM runtime failed to load. Check /mediapipe/hands/ assets and reload.'
+        );
+      }
 
       if (this.closed) {
         try {
@@ -152,5 +175,37 @@ export class HandTracker {
     const tip = landmarks[fingerIndex * 4 + 4];
     const pip = landmarks[fingerIndex * 4 + 2];
     return tip.y < pip.y;
+  }
+
+  /**
+   * Non-blocking background warmup triggered on the opening screen so WASM/TFLite
+   * assets are already fetched and cached before the user enters the studio.
+   */
+  static warmup() {
+    if (typeof window === 'undefined') return Promise.resolve();
+    if (warmupPromise) return warmupPromise;
+
+    const assetBase = getAssetBaseUrl();
+    warmupPromise = (async () => {
+      try {
+        await loadHandsScript(assetBase);
+        const preloadFiles = [
+          'hands_solution_packed_assets_loader.js',
+          'hands_solution_simd_wasm_bin.js',
+          'hands.binarypb',
+          'hand_landmark_full.tflite',
+          'hands_solution_packed_assets.data',
+          'hands_solution_simd_wasm_bin.wasm',
+          'hands_solution_simd_wasm_bin.data',
+        ];
+        await Promise.allSettled(
+          preloadFiles.map((file) => fetch(`${assetBase}${file}`, { credentials: 'same-origin' }))
+        );
+      } catch {
+        // Non-fatal; CameraView handles and surfaces load errors if they occur
+      }
+    })();
+
+    return warmupPromise;
   }
 }
