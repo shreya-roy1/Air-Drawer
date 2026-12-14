@@ -4,98 +4,19 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Air-Drawer</title>
+    <title>AIRDRAWER — Spatial 3D Studio</title>
+    <meta name="theme-color" content="#141417">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
     <link rel="alternate icon" type="image/png" href="/favicon.png?v=2">
 
-    <!-- Google Fonts for Premium Aesthetics -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link
-        href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
         rel="stylesheet">
-
-    <style>
-        body {
-            margin: 0;
-            overflow: hidden;
-            background-color: #0f172a;
-            font-family: 'Outfit', sans-serif;
-            -webkit-font-smoothing: antialiased;
-            -moz-osx-font-smoothing: grayscale;
-            color: white;
-            touch-action: none;
-        }
-
-        .font-mono-premium {
-            font-family: 'JetBrains Mono', monospace;
-        }
-
-        #canvas-container {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100vw;
-            height: 100vh;
-            z-index: 10;
-        }
-
-        #webcam {
-            display: none;
-        }
-
-        /* Metamorphic Glass Panel */
-        .glass-meta {
-            background: rgba(255, 255, 255, 0.05);
-            backdrop-filter: blur(24px);
-            -webkit-backdrop-filter: blur(24px);
-        }
-
-        /* Glassmorphism Panel (Legacy) */
-        .glass-panel {
-            background: rgba(15, 23, 42, 0.6);
-            backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
-        }
-
-        /* Custom Range Slider */
-        input[type=range] {
-            -webkit-appearance: none;
-            appearance: none;
-            width: 100%;
-            background: transparent;
-        }
-
-        input[type=range]::-webkit-slider-thumb {
-            -webkit-appearance: none;
-            appearance: none;
-            height: 10px;
-            width: 10px;
-            border-radius: 50%;
-            background: #fff;
-            cursor: pointer;
-            margin-top: -4px;
-            box-shadow: 0 0 5px rgba(255, 255, 255, 0.8);
-        }
-
-        input[type=range]::-webkit-slider-runnable-track {
-            width: 100%;
-            height: 2px;
-            cursor: pointer;
-            background: rgba(255, 255, 255, 0.3);
-            border-radius: 1px;
-        }
-
-        /* Loading Screen */
-        #loader {
-            transition: opacity 0.5s ease;
-        }
-    </style>
 </head>
 
-<body class="antialiased selection:bg-purple-500 selection:text-white">
+<body>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
 </body>

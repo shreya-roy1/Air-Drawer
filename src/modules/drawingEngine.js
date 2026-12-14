@@ -85,18 +85,16 @@ export class DrawingEngine {
   }
 
   /**
-   * Draw a full 3D receding wireframe grid room/tunnel covering the entire viewport.
+   * Draw a full 3D receding wireframe grid room/tunnel with depth-attenuated lines and origin XYZ ticks.
    */
   drawGrid(width, height, estimatedZ, handX, handY, rotX, rotY, gridVisible) {
     if (!gridVisible) return;
     const ctx = this.ctx;
     ctx.save();
 
-    // Scale factor based on hand distance (estimatedZ)
     const estZ = estimatedZ || 5.0;
     const scaleFactor = 5.0 / estZ;
 
-    // Shifting vanishing point center dynamically based on hand coordinates
     const hX = handX !== undefined && handX !== null ? handX : width / 2;
     const hY = handY !== undefined && handY !== null ? handY : height / 2;
     const dx = (hX - width / 2) * 0.12;
@@ -104,8 +102,6 @@ export class DrawingEngine {
     const cx = width / 2 + dx;
     const cy = height / 2 + dy;
 
-    // Grid color matching mockup: subtle cyan
-    ctx.strokeStyle = 'rgba(6, 182, 212, 0.18)'; 
     ctx.lineWidth = 1;
 
     const project = (x3d, y3d, z3d) => {
@@ -113,14 +109,12 @@ export class DrawingEngine {
       const py = y3d;
       const pz = z3d;
 
-      // Rotate around Y-axis
       const cosY = Math.cos(rotY);
       const sinY = Math.sin(rotY);
       const x1 = px * cosY + pz * sinY;
       const z1 = -px * sinY + pz * cosY;
       const y1 = py;
 
-      // Rotate around X-axis
       const cosX = Math.cos(rotX);
       const sinX = Math.sin(rotX);
       const x2 = x1;
@@ -137,28 +131,26 @@ export class DrawingEngine {
       };
     };
 
-    // Tunnel Dimensions (large box enclosing screen space)
     const halfW = width * 0.6;
     const halfH = height * 0.6;
     const zMin = -600;
     const zMax = 600;
     const zStep = 150;
 
-    // 1. Longitudinal grid lines running along Z depth
+    // 1. Longitudinal grid lines running along Z depth (Dusty Purple hairline)
+    ctx.strokeStyle = 'rgba(168, 148, 181, 0.07)';
     const ySegments = [-halfH, -halfH * 0.5, 0, halfH * 0.5, halfH];
     ySegments.forEach(y => {
-      // Left wall
       ctx.beginPath();
-      let pt1 = project(-halfW, y, zMin);
-      let pt2 = project(-halfW, y, zMax);
+      const pt1 = project(-halfW, y, zMin);
+      const pt2 = project(-halfW, y, zMax);
       ctx.moveTo(pt1.x, pt1.y);
       ctx.lineTo(pt2.x, pt2.y);
       ctx.stroke();
 
-      // Right wall
       ctx.beginPath();
-      let pt3 = project(halfW, y, zMin);
-      let pt4 = project(halfW, y, zMax);
+      const pt3 = project(halfW, y, zMin);
+      const pt4 = project(halfW, y, zMax);
       ctx.moveTo(pt3.x, pt3.y);
       ctx.lineTo(pt4.x, pt4.y);
       ctx.stroke();
@@ -166,25 +158,26 @@ export class DrawingEngine {
 
     const xSegments = [-halfW, -halfW * 0.5, 0, halfW * 0.5, halfW];
     xSegments.forEach(x => {
-      // Ceiling
       ctx.beginPath();
-      let pt1 = project(x, -halfH, zMin);
-      let pt2 = project(x, -halfH, zMax);
+      const pt1 = project(x, -halfH, zMin);
+      const pt2 = project(x, -halfH, zMax);
       ctx.moveTo(pt1.x, pt1.y);
       ctx.lineTo(pt2.x, pt2.y);
       ctx.stroke();
 
-      // Floor
       ctx.beginPath();
-      let pt3 = project(x, halfH, zMin);
-      let pt4 = project(x, halfH, zMax);
+      const pt3 = project(x, halfH, zMin);
+      const pt4 = project(x, halfH, zMax);
       ctx.moveTo(pt3.x, pt3.y);
       ctx.lineTo(pt4.x, pt4.y);
       ctx.stroke();
     });
 
-    // 2. Transverse Rectangles (rings depth segments)
+    // 2. Depth-attenuated transverse rings (0.05 in back to 0.15 in front)
     for (let z = zMin; z <= zMax; z += zStep) {
+      const depthNorm = (zMax - z) / (zMax - zMin); // 1 at front, 0 at back
+      const alpha = 0.05 + depthNorm * 0.10;
+      ctx.strokeStyle = `rgba(168, 148, 181, ${alpha.toFixed(3)})`;
       ctx.beginPath();
       const p1 = project(-halfW, -halfH, z);
       const p2 = project(halfW, -halfH, z);
@@ -256,17 +249,15 @@ export class DrawingEngine {
         ctx.moveTo(pt1.x, pt1.y);
         ctx.lineTo(pt2.x, pt2.y);
       });
-      ctx.strokeStyle = isPrimary ? 'rgba(6, 182, 212, 0.25)' : 'rgba(249, 115, 22, 0.25)';
+      ctx.strokeStyle = isPrimary ? 'rgba(237, 231, 243, 0.24)' : 'rgba(157, 132, 183, 0.28)';
       ctx.lineWidth = 1;
       ctx.stroke();
 
       landmarks.forEach((lm) => {
         const pt = mapLandmarkToScreen(lm, width, height, videoDimensions);
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, 3, 0, 2 * Math.PI);
-        ctx.fillStyle = isPrimary ? '#06b6d4' : '#f97316';
-        ctx.shadowBlur = 8;
-        ctx.shadowColor = isPrimary ? '#06b6d4' : '#f97316';
+        ctx.arc(pt.x, pt.y, 2.5, 0, 2 * Math.PI);
+        ctx.fillStyle = isPrimary ? '#EDE7F3' : '#9D84B7';
         ctx.fill();
       });
 
@@ -279,7 +270,7 @@ export class DrawingEngine {
    */
   drawFingertipIndicators(width, height, primary, secondary, settings, videoDimensions = null) {
     const ctx = this.ctx;
-    const drawColor = settings?.color || '#00ffff';
+    const drawColor = settings?.color || '#D4AF37';
 
     if (primary?.fingertips && primary.fingertips.length > 0) {
       primary.fingertips.forEach((tip, i) => {
@@ -292,21 +283,26 @@ export class DrawingEngine {
         if (i === 1) {
           if (primary.gesture === 'ERASE') {
             ctx.arc(x, y, 30, 0, 2 * Math.PI);
-            ctx.strokeStyle = 'rgba(255, 50, 50, 0.8)';
+            ctx.strokeStyle = 'rgba(212, 175, 55, 0.85)';
             ctx.lineWidth = 2;
+            ctx.stroke();
+          } else if (primary.gesture === 'HOVER' || primary.gesture === 'IDLE') {
+            ctx.arc(x, y, 8, 0, 2 * Math.PI);
+            ctx.strokeStyle = 'rgba(237, 231, 243, 0.72)';
+            ctx.lineWidth = 1.5;
             ctx.stroke();
           } else {
             const depthFactor = primary.landmark ? (primary.landmark.z + 1.0) / 1.35 : 0.6;
             const clampedFactor = Math.max(0.4, Math.min(1.4, depthFactor));
             const radius = 7 * clampedFactor;
-            ctx.globalAlpha = Math.max(0.4, Math.min(1.0, 0.3 + 0.7 * clampedFactor));
+            ctx.globalAlpha = Math.max(0.5, Math.min(1.0, 0.4 + 0.6 * clampedFactor));
             ctx.arc(x, y, radius, 0, 2 * Math.PI);
             ctx.fillStyle = drawColor;
             ctx.fill();
           }
         } else {
-          ctx.globalAlpha = 0.3;
-          ctx.arc(x, y, 3, 0, 2 * Math.PI);
+          ctx.globalAlpha = 0.25;
+          ctx.arc(x, y, 2.5, 0, 2 * Math.PI);
           ctx.fillStyle = drawColor;
           ctx.fill();
         }
@@ -324,25 +320,21 @@ export class DrawingEngine {
         ctx.beginPath();
 
         if (i === 1) {
-          let strokeColor = 'rgba(255, 165, 0, 0.5)';
+          let strokeColor = 'rgba(157, 132, 183, 0.65)';
           if (secondary.gesture === 'CTRL_MOVE') {
-            strokeColor = 'rgba(100, 180, 255, 0.9)';
-          } else if (secondary.gesture === 'CTRL_SCALE') {
-            strokeColor = 'rgba(0, 255, 200, 0.9)';
-          } else if (secondary.gesture === 'CTRL_ROTATE') {
-            strokeColor = 'rgba(255, 165, 0, 0.9)';
-          } else if (secondary.gesture === 'CTRL_CLOSED_FIST') {
-            strokeColor = 'rgba(255, 80, 80, 0.9)';
+            strokeColor = 'rgba(237, 231, 243, 0.9)';
+          } else if (secondary.gesture === 'CTRL_SCALE' || secondary.gesture === 'CTRL_ROTATE' || secondary.gesture === 'CTRL_CLOSED_FIST') {
+            strokeColor = 'rgba(212, 175, 55, 0.95)';
           }
-          ctx.globalAlpha = 0.8;
+          ctx.globalAlpha = 0.85;
           ctx.arc(x, y, 7, 0, 2 * Math.PI);
           ctx.strokeStyle = strokeColor;
           ctx.lineWidth = 2;
           ctx.stroke();
         } else {
           ctx.globalAlpha = 0.3;
-          ctx.arc(x, y, 3, 0, 2 * Math.PI);
-          ctx.strokeStyle = 'rgba(255, 165, 0, 0.5)';
+          ctx.arc(x, y, 2.5, 0, 2 * Math.PI);
+          ctx.strokeStyle = 'rgba(157, 132, 183, 0.55)';
           ctx.lineWidth = 1;
           ctx.stroke();
         }
@@ -350,6 +342,37 @@ export class DrawingEngine {
         ctx.restore();
       });
     }
+  }
+
+  /**
+   * Draw live straight-line rubberband preview in 3D space before release commit.
+   */
+  drawPreviewLine(width, height, previewLine, rotX, rotY) {
+    if (!previewLine?.start || !previewLine?.end) return;
+
+    const ctx = this.ctx;
+    const p1 = this.projectPoint(previewLine.start, width, height, rotX, rotY);
+    const p2 = this.projectPoint(previewLine.end, width, height, rotX, rotY);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.setLineDash([6, 5]);
+    ctx.moveTo(p1.x, p1.y);
+    ctx.lineTo(p2.x, p2.y);
+    ctx.strokeStyle = previewLine.color || '#EDE7F3';
+    ctx.lineWidth = Math.max(1.5, (previewLine.lineWidth || 4) * ((p1.scale + p2.scale) * 0.5));
+    ctx.lineCap = 'round';
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Endpoint anchor reticles
+    for (const pt of [p1, p2]) {
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 4, 0, 2 * Math.PI);
+      ctx.fillStyle = '#D4AF37';
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   /**
@@ -368,6 +391,7 @@ export class DrawingEngine {
    * @param {Object|null} settings - Brush settings
    * @param {Object|null} videoDimensions - Active video dimensions { width, height }
    * @param {boolean} gesturesEnabled - Whether hand tracking overlays/cursors should be drawn
+   * @param {Object|null} previewLine - Optional active straight-line preview { start, end, color, lineWidth }
    */
   draw(
     strokes,
@@ -384,7 +408,8 @@ export class DrawingEngine {
     secondaryHand = null,
     settings = null,
     videoDimensions = null,
-    gesturesEnabled = true
+    gesturesEnabled = true,
+    previewLine = null
   ) {
     this.clearCanvas();
     const ctx = this.ctx;
@@ -469,7 +494,12 @@ export class DrawingEngine {
       ctx.restore();
     });
 
-    // 3. Draw hand skeleton mesh & fingertip cursors only while gestures are enabled
+    // 3. Render straight-line rubberband preview if active
+    if (previewLine) {
+      this.drawPreviewLine(width, height, previewLine, globalRotation.x, globalRotation.y);
+    }
+
+    // 4. Draw hand skeleton mesh & fingertip cursors only while gestures are enabled
     if (gesturesEnabled) {
       this.drawHandMesh(width, height, trackingResults, primaryHand, secondaryHand, videoDimensions);
       this.drawFingertipIndicators(width, height, primaryHand, secondaryHand, settings, videoDimensions);
@@ -497,7 +527,7 @@ export class DrawingEngine {
     ctx.beginPath();
     ctx.arc(cx, cy, guideRadius, 0, 2 * Math.PI);
     ctx.setLineDash([6, 6]);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+    ctx.strokeStyle = 'rgba(237, 231, 243, 0.32)';
     ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.setLineDash([]);
@@ -506,7 +536,7 @@ export class DrawingEngine {
       const angle = stroke.transform?.rotation || 0;
       ctx.beginPath();
       ctx.arc(cx, cy, guideRadius + 8, -Math.PI / 2, -Math.PI / 2 + angle, angle < 0);
-      ctx.strokeStyle = 'rgba(255, 165, 0, 0.7)';
+      ctx.strokeStyle = 'rgba(212, 175, 55, 0.85)';
       ctx.lineWidth = 3;
       ctx.stroke();
 
@@ -515,30 +545,30 @@ export class DrawingEngine {
       const ay = cy + (guideRadius + 8) * Math.sin(endAngle);
       ctx.beginPath();
       ctx.arc(ax, ay, 5, 0, 2 * Math.PI);
-      ctx.fillStyle = 'rgba(255, 165, 0, 0.9)';
+      ctx.fillStyle = '#D4AF37';
       ctx.fill();
     } else if (controlGesture === 'CTRL_SCALE') {
       const scale = stroke.transform?.scale || 1;
       for (let i = 1; i <= 3; i++) {
         ctx.beginPath();
         ctx.arc(cx, cy, guideRadius * (0.5 + i * 0.2), 0, 2 * Math.PI);
-        ctx.strokeStyle = `rgba(0, 255, 200, ${0.15 * (4 - i)})`;
+        ctx.strokeStyle = `rgba(212, 175, 55, ${0.18 * (4 - i)})`;
         ctx.lineWidth = 1;
         ctx.stroke();
       }
-      ctx.fillStyle = 'rgba(0, 255, 200, 0.8)';
-      ctx.font = '12px monospace';
+      ctx.fillStyle = '#EDE7F3';
+      ctx.font = '600 11px "JetBrains Mono", monospace';
       ctx.fillText(`${(scale * 100).toFixed(0)}%`, cx - 15, cy - guideRadius - 12);
     } else if (controlGesture === 'CTRL_MOVE') {
       ctx.beginPath();
-      ctx.arc(cx, cy, 6, 0, 2 * Math.PI);
-      ctx.fillStyle = 'rgba(100, 180, 255, 0.6)';
+      ctx.arc(cx, cy, 5, 0, 2 * Math.PI);
+      ctx.fillStyle = 'rgba(212, 175, 55, 0.78)';
       ctx.fill();
 
       ctx.beginPath();
       ctx.moveTo(cx - 12, cy); ctx.lineTo(cx + 12, cy);
       ctx.moveTo(cx, cy - 12); ctx.lineTo(cx, cy + 12);
-      ctx.strokeStyle = 'rgba(100, 180, 255, 0.5)';
+      ctx.strokeStyle = 'rgba(237, 231, 243, 0.68)';
       ctx.lineWidth = 1;
       ctx.stroke();
     }

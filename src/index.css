@@ -1,20 +1,32 @@
 :root {
   color-scheme: dark;
+  --studio-bg: #141417;
+  --studio-surface: rgba(28, 27, 34, 0.88);
+  --studio-border: rgba(212, 198, 224, 0.12);
+  --studio-border-strong: rgba(212, 198, 224, 0.22);
+  --studio-text: #EDE7F3;
+  --studio-text-muted: #A894B5;
+  --studio-purple: #9D84B7;
+  --studio-accent: #D4AF37;
 }
 
 ::selection {
-  background-color: #a855f7;
-  color: #ffffff;
+  background-color: #D4AF37;
+  color: #141417;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
 }
 
 body {
   margin: 0;
   overflow: hidden;
-  background-color: #0f172a; /* Base dark theme, camera sits behind this if we use transparency */
+  background-color: #141417;
   font-family: 'Outfit', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  color: white;
+  color: #EDE7F3;
   touch-action: none;
 }
 
@@ -29,13 +41,14 @@ body {
 
 .font-mono-premium {
   font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
 }
 
-/* Solid-fill Flat Dark Panel (Ditched metamorphic border strokes) */
+/* Charcoal & Dusty Purple glass surface (capped 10px blur) */
 .glass-meta {
-  background: rgba(15, 23, 42, 0.85);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
-  border: none;
+  background: rgba(28, 27, 34, 0.88);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(212, 198, 224, 0.12);
+  box-shadow: 0 8px 24px rgba(8, 7, 12, 0.42);
 }

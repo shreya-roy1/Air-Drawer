@@ -141,6 +141,23 @@ export function useMultiplayerState() {
     }
   }, []);
 
+  // Commits an explicit array of points (used for straight vector lines)
+  const commitStrokePoints = useCallback((points, color, lineWidth, glowIntensity) => {
+    if (!points || points.length === 0) return;
+    const strokeId = nextId.current++;
+    const newStroke = {
+      id: strokeId,
+      points: points.map((p) => ({ x: p.x, y: p.y, z: p.z ?? 0 })),
+      color,
+      lineWidth,
+      glowIntensity,
+      transform: { tx: 0, ty: 0, tz: 0, scale: 1, rotation: 0 },
+    };
+
+    setStrokes(prevStrokes => [...prevStrokes, newStroke]);
+    setRedoStack([]);
+  }, []);
+
   const removeStroke = useCallback((id) => {
     setStrokes(prev => prev.filter(s => s.id !== id));
   }, []);
@@ -203,6 +220,7 @@ export function useMultiplayerState() {
     startStroke,
     addPoint,
     endStroke,
+    commitStrokePoints,
     removeStroke,
     updateStrokeTransform,
     undo,

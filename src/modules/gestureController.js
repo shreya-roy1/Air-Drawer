@@ -1,9 +1,11 @@
 export const GESTURES = {
   IDLE: 'IDLE',
   DRAW: 'DRAW',
+  LINE: 'LINE',
+  MOVE: 'MOVE',
+  HOVER: 'HOVER',
   ERASE: 'ERASE',
   CLEAR: 'CLEAR',
-  MOVE: 'MOVE',
 };
 
 export function dist2D(p1, p2, aspectRatio = 1) {
@@ -60,8 +62,8 @@ export function isFingerExtended(landmarks, fingerIndex, { strict = false, aspec
 }
 
 /**
- * Check whether the thumb is clearly sticking straight out (like a thumbs-up),
- * rather than resting across or tucked beside a natural closed fist.
+ * Check whether the thumb is clearly sticking out away from the palm/knuckles
+ * (thumbs-up, thumbs-down, or shaka) rather than resting across a closed fist.
  */
 export function isThumbStickingOut(landmarks, handScale, aspectRatio = 1) {
   const thumbTip = landmarks[4];
@@ -73,7 +75,7 @@ export function isThumbStickingOut(landmarks, handScale, aspectRatio = 1) {
   const dMiddlePip = dist2D(thumbTip, middlePIP, aspectRatio) / handScale;
   const dPinkyMcp = dist2D(thumbTip, pinkyMCP, aspectRatio) / handScale;
 
-  return dIndexMcp > 0.62 && dMiddlePip > 0.52 && dPinkyMcp > 0.75;
+  return dIndexMcp > 0.56 && dMiddlePip > 0.48 && dPinkyMcp > 0.68;
 }
 
 /**
@@ -121,9 +123,14 @@ export class GestureController {
     this.clearFrameCount = 0;
     this.clearFramesRequired = 5;
 
-    // Confirmation frames before entering ERASE (prevents 2D foreshortening false pinches mid-stroke)
+    // Confirmation frames before entering ERASE
     this.eraseFrameCount = 0;
     this.eraseFramesRequired = 2;
+
+    // Confirmation frames before entering LINE / MOVE so brief transitions don't misfire
+    this.twoFingerPendingGesture = GESTURES.IDLE;
+    this.twoFingerFrameCount = 0;
+    this.twoFingerFramesRequired = 2;
 
     // Grace period for holding DRAW across brief 1-4 frame classification wobbles
     this.drawReleaseCount = 0;
@@ -147,27 +154,40 @@ export class GestureController {
     const ringUp = isFingerExtended(landmarks, 3, { strict: true, aspectRatio });
     const pinkyUp = isFingerExtended(landmarks, 4, { strict: true, aspectRatio });
 
-    // 1. Pinch (Thumb + Index reaching forward to touch; rejects fist via indexTip > 1.10 * MCP) -> ERASE
+    const ringRelaxed = isFingerExtended(landmarks, 3, { strict: false, aspectRatio });
+    const pinkyRelaxed = isFingerExtended(landmarks, 4, { strict: false, aspectRatio });
+
+    // 1. Pinch (Thumb + Index reaching forward to touch) -> ERASE
     const { isPinching } = isThumbIndexPinch(landmarks, handScale, aspectRatio);
     if (isPinching) {
       return GESTURES.ERASE;
     }
 
-    // 2. Fist (All 4 fingers curled in and thumb not sticking straight out) -> CLEAR
+    // 2. Fist (All 4 fingers curled in and thumb not sticking out) -> CLEAR
     if (!indexUp && !middleUp && !ringUp && !pinkyUp && !thumbOut) {
       return GESTURES.CLEAR;
     }
 
-    // 3. Intentional two-finger peace sign / open hand -> MOVE (pauses drawing)
-    if (
-      indexUp &&
-      middleUp &&
-      dist2D(wrist, middleTip, aspectRatio) > dist2D(wrist, indexTip, aspectRatio) * 0.78
-    ) {
-      return GESTURES.MOVE;
+    // 3. Open Palm (4-5 fingers: Index + Middle + Ring/Pinky extended) -> HOVER (safe cursor pause)
+    const openCount = [indexUp, middleUp, ringRelaxed, pinkyRelaxed].filter(Boolean).length;
+    if (indexUp && middleUp && openCount >= 3 && (ringUp || pinkyUp || openCount === 4)) {
+      return GESTURES.HOVER;
     }
 
-    // 4. Index finger extended (with relaxed middle/ring/pinky ignored) -> DRAW
+    // 4. Two Fingers (Index + Middle up, Ring & Pinky down) -> split by tip spread:
+    //    Pressed together (< threshold) => Straight Vector LINE; Spread apart (V) => MOVE stroke
+    if (indexUp && middleUp && !ringUp && !pinkyUp) {
+      const tipSpread = dist2D(indexTip, middleTip, aspectRatio) / handScale;
+      if (this.currentGesture === GESTURES.LINE) {
+        return tipSpread <= 0.38 ? GESTURES.LINE : GESTURES.MOVE;
+      }
+      if (this.currentGesture === GESTURES.MOVE) {
+        return tipSpread >= 0.31 ? GESTURES.MOVE : GESTURES.LINE;
+      }
+      return tipSpread < 0.34 ? GESTURES.LINE : GESTURES.MOVE;
+    }
+
+    // 5. Index finger extended (relaxed middle/ring/pinky ignored) -> DRAW
     if (indexUp) {
       return GESTURES.DRAW;
     }
@@ -203,11 +223,39 @@ export class GestureController {
       this.eraseFrameCount = 0;
     }
 
-    // Hold DRAW across brief 1-4 frame classification wobbles (unless intentionally making a fist or confirmed erase)
+    // Confirm LINE / MOVE entry (2 frames) unless already in LINE/MOVE
+    if (detected === GESTURES.LINE || detected === GESTURES.MOVE) {
+      if (this.currentGesture === detected || this.currentGesture === GESTURES.LINE || this.currentGesture === GESTURES.MOVE) {
+        this.twoFingerPendingGesture = detected;
+        this.twoFingerFrameCount = this.twoFingerFramesRequired;
+      } else {
+        if (this.twoFingerPendingGesture === detected) {
+          this.twoFingerFrameCount++;
+        } else {
+          this.twoFingerPendingGesture = detected;
+          this.twoFingerFrameCount = 1;
+        }
+        if (this.twoFingerFrameCount < this.twoFingerFramesRequired) {
+          resolvedGesture = this.currentGesture === GESTURES.DRAW ? GESTURES.DRAW : GESTURES.IDLE;
+        }
+      }
+    } else {
+      this.twoFingerPendingGesture = GESTURES.IDLE;
+      this.twoFingerFrameCount = 0;
+    }
+
+    // Hold DRAW across brief 1-4 frame classification wobbles (unless intentionally making a fist, erase, line, move, or hover)
     if (this.currentGesture === GESTURES.DRAW) {
       if (resolvedGesture === GESTURES.DRAW) {
         this.drawReleaseCount = 0;
-      } else if (resolvedGesture === GESTURES.ERASE || resolvedGesture === GESTURES.CLEAR || this.clearFrameCount >= 2) {
+      } else if (
+        resolvedGesture === GESTURES.ERASE ||
+        resolvedGesture === GESTURES.CLEAR ||
+        resolvedGesture === GESTURES.LINE ||
+        resolvedGesture === GESTURES.MOVE ||
+        resolvedGesture === GESTURES.HOVER ||
+        this.clearFrameCount >= 2
+      ) {
         this.drawReleaseCount = 0;
         if (this.clearFrameCount >= 2 && resolvedGesture !== GESTURES.CLEAR) {
           resolvedGesture = GESTURES.IDLE;

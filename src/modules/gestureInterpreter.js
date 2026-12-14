@@ -16,6 +16,10 @@ export const CONTROL_GESTURES = {
   SCALE: 'CTRL_SCALE',
   ROTATE: 'CTRL_ROTATE',
   CLOSED_FIST: 'CTRL_CLOSED_FIST',
+  Z_LOCK: 'CTRL_Z_LOCK',
+  COLOR_CYCLE: 'CTRL_COLOR_CYCLE',
+  UNDO: 'CTRL_UNDO',
+  RESET_VIEW: 'CTRL_RESET_VIEW',
 };
 
 const ENTRY_CONFIRMATION_FRAMES = {
@@ -23,12 +27,25 @@ const ENTRY_CONFIRMATION_FRAMES = {
   [CONTROL_GESTURES.SCALE]: 2,
   [CONTROL_GESTURES.ROTATE]: 2,
   [CONTROL_GESTURES.CLOSED_FIST]: 2,
+  [CONTROL_GESTURES.Z_LOCK]: 2,
+  [CONTROL_GESTURES.COLOR_CYCLE]: 2,
+  [CONTROL_GESTURES.UNDO]: 2,
+  [CONTROL_GESTURES.RESET_VIEW]: 2,
 };
+
+const TIMED_HOLD_GESTURES = new Set([
+  CONTROL_GESTURES.Z_LOCK,
+  CONTROL_GESTURES.COLOR_CYCLE,
+  CONTROL_GESTURES.UNDO,
+  CONTROL_GESTURES.RESET_VIEW,
+]);
+
+export const HOLD_ACTION_DURATION_MS = 500;
 
 /**
  * Interprets gestures from two hands simultaneously.
- * Primary hand (right by default, or single visible hand) -> drawing gestures
- * Secondary hand (left by default) -> control/transform gestures
+ * Primary hand (right by default, or single visible hand) -> drawing & line/move gestures
+ * Secondary hand (left by default) -> transform & studio control gestures
  */
 export class GestureInterpreter {
   constructor() {
@@ -49,6 +66,11 @@ export class GestureInterpreter {
     this._pendingControlFrames = 0;
     this._idleFrameCount = 0;
     this._idleFramesRequired = 4;
+
+    // 0.5s timed hold state for studio toggle/action gestures
+    this._holdGesture = null;
+    this._holdStartTime = 0;
+    this._holdTriggered = false;
   }
 
   _resetSecondaryState() {
@@ -58,16 +80,22 @@ export class GestureInterpreter {
     this._pendingControlGesture = CONTROL_GESTURES.IDLE;
     this._pendingControlFrames = 0;
     this._idleFrameCount = 0;
+    this._holdGesture = null;
+    this._holdStartTime = 0;
+    this._holdTriggered = false;
   }
 
   /**
    * Process results from MediaPipe Hands.
    * @param {Object} results - MediaPipe results with multiHandLandmarks and multiHandedness
-   * @param {{ lockPrimary?: boolean, aspectRatio?: number }} options
+   * @param {{ lockPrimary?: boolean, aspectRatio?: number, now?: number }} options
    * @returns {{ primary, secondary }} - Gesture data for both hands
    */
-  interpret(results, { lockPrimary = false, aspectRatio = 1 } = {}) {
+  interpret(results, { lockPrimary = false, aspectRatio = 1, now = null } = {}) {
     const safeAspect = aspectRatio > 0 ? aspectRatio : 1;
+    const timestampMs = now !== null
+      ? now
+      : (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
     const output = {
       primary: {
@@ -86,6 +114,8 @@ export class GestureInterpreter {
         landmarks: null,     // Full 21-landmark array for skeleton rendering
         pinchDelta: 0,
         angleDelta: 0,
+        triggeredAction: null,
+        holdProgress: 0,
       },
     };
 
@@ -107,7 +137,6 @@ export class GestureInterpreter {
       const onlyHand = allLandmarks[0];
       const onlyAnchor = onlyHand[9];
 
-      // If actively drawing and the remaining hand is clearly the secondary hand, do not hijack stroke
       if (
         lockPrimary &&
         this.lastPrimaryAnchor &&
@@ -122,7 +151,6 @@ export class GestureInterpreter {
     } else {
       let primaryIdx = -1;
 
-      // 1. If actively drawing a stroke, keep primary locked to the drawing hand
       if (lockPrimary && this.lastPrimaryAnchor) {
         let bestDist = Infinity;
         for (let i = 0; i < handCount; i++) {
@@ -134,7 +162,6 @@ export class GestureInterpreter {
         }
       }
 
-      // 2. Otherwise prefer distinct MediaPipe handedness ('Left' = user's right = primary)
       if (primaryIdx === -1 && results.multiHandedness) {
         const leftIndices = [];
         for (let i = 0; i < handCount; i++) {
@@ -147,7 +174,6 @@ export class GestureInterpreter {
         }
       }
 
-      // 3. Fallback: pick the hand on the user's right side of the mirrored feed (smallest x)
       if (primaryIdx === -1) {
         let minX = Infinity;
         for (let i = 0; i < handCount; i++) {
@@ -160,7 +186,6 @@ export class GestureInterpreter {
 
       primaryLandmarks = allLandmarks[primaryIdx];
 
-      // Assign secondary to the closest remaining hand to lastSecondaryAnchor (or first non-primary)
       let secondaryIdx = -1;
       if (this.lastSecondaryAnchor) {
         let bestDist = Infinity;
@@ -186,7 +211,6 @@ export class GestureInterpreter {
       }
     }
 
-    // Update temporal anchors
     this.lastPrimaryAnchor = primaryLandmarks ? { x: primaryLandmarks[9].x, y: primaryLandmarks[9].y } : null;
     this.lastSecondaryAnchor = secondaryLandmarks ? { x: secondaryLandmarks[9].x, y: secondaryLandmarks[9].y } : null;
 
@@ -220,7 +244,7 @@ export class GestureInterpreter {
       this._smoothedHandScale = null;
     }
 
-    // --- Process Secondary Hand (with resilient entry confirmation & exit hysteresis) ---
+    // --- Process Secondary Hand (with resilient entry confirmation, exit hysteresis, & 0.5s hold actions) ---
     if (secondaryLandmarks) {
       const detected = this._detectControlGesture(secondaryLandmarks, safeAspect);
       const rawGesture = detected.gesture;
@@ -266,6 +290,25 @@ export class GestureInterpreter {
         }
       }
 
+      // 0.5s hold debounce for studio action / toggle gestures
+      if (TIMED_HOLD_GESTURES.has(resolvedGesture)) {
+        if (this._holdGesture !== resolvedGesture) {
+          this._holdGesture = resolvedGesture;
+          this._holdStartTime = timestampMs;
+          this._holdTriggered = false;
+        }
+        const elapsed = Math.max(0, timestampMs - this._holdStartTime);
+        output.secondary.holdProgress = Math.min(1, elapsed / HOLD_ACTION_DURATION_MS);
+        if (elapsed >= HOLD_ACTION_DURATION_MS && !this._holdTriggered) {
+          this._holdTriggered = true;
+          output.secondary.triggeredAction = resolvedGesture;
+        }
+      } else {
+        this._holdGesture = null;
+        this._holdStartTime = 0;
+        this._holdTriggered = false;
+      }
+
       output.secondary.gesture = resolvedGesture;
       output.secondary.landmarks = secondaryLandmarks;
       output.secondary.landmark = secondaryLandmarks[8];
@@ -287,10 +330,13 @@ export class GestureInterpreter {
     const result = { gesture: CONTROL_GESTURES.IDLE, pinchDelta: 0, angleDelta: 0 };
 
     const wrist = landmarks[0];
+    const thumbMCP = landmarks[2];
+    const thumbTip = landmarks[4];
+    const indexMCP = landmarks[5];
+    const indexTip = landmarks[8];
     const middleBase = landmarks[9];
     const handScale = dist2D(wrist, middleBase, aspectRatio) || 1.0;
 
-    // Relaxed extension checks handle foreshortening during wrist twists cleanly
     const indexRelaxed = isFingerExtended(landmarks, 1, { strict: false, aspectRatio });
     const middleRelaxed = isFingerExtended(landmarks, 2, { strict: false, aspectRatio });
     const ringRelaxed = isFingerExtended(landmarks, 3, { strict: false, aspectRatio });
@@ -299,12 +345,8 @@ export class GestureInterpreter {
     const ringStrict = isFingerExtended(landmarks, 3, { strict: true, aspectRatio });
     const pinkyStrict = isFingerExtended(landmarks, 4, { strict: true, aspectRatio });
 
-    const extendedCount = [indexRelaxed, middleRelaxed, ringRelaxed, pinkyRelaxed].filter(Boolean).length;
-    const isRotatePalm = indexRelaxed && middleRelaxed && extendedCount >= 3;
-
-    const thumbTip = landmarks[4];
-    const indexMCP = landmarks[5];
-    const indexTip = landmarks[8];
+    // Open palm for rotation requires all 4 fingers extended (pinky up separates from 3-finger Z-Lock)
+    const isFullOpenPalm = indexRelaxed && middleRelaxed && ringRelaxed && pinkyRelaxed;
 
     // Mirrored screen-space hand angle so clockwise wrist twist yields positive angleDelta
     const handAngle = Math.atan2(
@@ -315,7 +357,32 @@ export class GestureInterpreter {
     const indexForward = dist2D(wrist, indexTip, aspectRatio) > dist2D(wrist, indexMCP, aspectRatio) * 1.10;
     const thumbOut = isThumbStickingOut(landmarks, handScale, aspectRatio);
 
-    // === CLOSED FIST: All 4 fingers curled in, index not reaching forward, thumb not sticking out ===
+    // 1. Shaka (Thumb out + Pinky extended, middle 3 fingers curled) -> RESET_VIEW
+    if (thumbOut && pinkyRelaxed && !indexRelaxed && !middleRelaxed && !ringRelaxed) {
+      result.gesture = CONTROL_GESTURES.RESET_VIEW;
+      this.lastPinchDistance = null;
+      this.lastHandAngle = null;
+      return result;
+    }
+
+    // 2. Thumbs-Up / Thumbs-Down (all 4 fingers curled, thumb sticking clearly up or down)
+    if (!indexRelaxed && !middleRelaxed && !ringRelaxed && !pinkyRelaxed && thumbOut) {
+      const dyThumb = thumbTip.y - thumbMCP.y;
+      if (dyThumb < -handScale * 0.20) {
+        result.gesture = CONTROL_GESTURES.COLOR_CYCLE;
+        this.lastPinchDistance = null;
+        this.lastHandAngle = null;
+        return result;
+      }
+      if (dyThumb > handScale * 0.20) {
+        result.gesture = CONTROL_GESTURES.UNDO;
+        this.lastPinchDistance = null;
+        this.lastHandAngle = null;
+        return result;
+      }
+    }
+
+    // 3. Closed Fist (all 4 fingers curled in, index not reaching forward, thumb not sticking out) -> Orbit
     if (!indexRelaxed && !middleRelaxed && !ringRelaxed && !pinkyRelaxed && !thumbOut && !indexForward) {
       result.gesture = CONTROL_GESTURES.CLOSED_FIST;
       this.lastPinchDistance = null;
@@ -323,7 +390,7 @@ export class GestureInterpreter {
       return result;
     }
 
-    // === SCALE: Pinch to enter, stay active while spreading/closing up to wide threshold ===
+    // 4. Scale: Pinch to enter, stay active while spreading/closing
     const pinchDist2D = dist2D(thumbTip, indexTip, aspectRatio);
     const relativePinch2D = pinchDist2D / handScale;
     const inScaleMode = (
@@ -332,7 +399,7 @@ export class GestureInterpreter {
     );
 
     const { isPinching } = isThumbIndexPinch(landmarks, handScale, aspectRatio);
-    const continueScale = inScaleMode && indexForward && !isRotatePalm && relativePinch2D <= 0.85;
+    const continueScale = inScaleMode && indexForward && !isFullOpenPalm && relativePinch2D <= 0.85;
 
     if (isPinching || continueScale) {
       result.gesture = CONTROL_GESTURES.SCALE;
@@ -345,7 +412,7 @@ export class GestureInterpreter {
     }
     this.lastPinchDistance = null;
 
-    // Fallback fist check if finger curl fell just outside indexForward threshold
+    // Fallback closed fist check
     if (!indexRelaxed && !middleRelaxed && !ringRelaxed && !pinkyRelaxed && !thumbOut) {
       result.gesture = CONTROL_GESTURES.CLOSED_FIST;
       this.lastPinchDistance = null;
@@ -353,8 +420,15 @@ export class GestureInterpreter {
       return result;
     }
 
-    // === ROTATE: Open palm (3+ fingers extended including index & middle) + wrist twist ===
-    if (isRotatePalm) {
+    // 5. Z-Plane Lock: 3 fingers up (Index + Middle + Ring up, Pinky curled)
+    if (indexRelaxed && middleRelaxed && ringRelaxed && !pinkyRelaxed) {
+      result.gesture = CONTROL_GESTURES.Z_LOCK;
+      this.lastHandAngle = null;
+      return result;
+    }
+
+    // 6. Rotate: Open palm (all 4 non-thumb fingers extended) + wrist twist
+    if (isFullOpenPalm) {
       result.gesture = CONTROL_GESTURES.ROTATE;
       if (this.lastHandAngle !== null) {
         let delta = handAngle - this.lastHandAngle;
@@ -367,7 +441,7 @@ export class GestureInterpreter {
     }
     this.lastHandAngle = null;
 
-    // === MOVE: Two fingers up (index + middle) with ring & pinky not extended ===
+    // 7. Move: Two fingers up (Index + Middle extended, Ring & Pinky down)
     if (indexRelaxed && middleRelaxed && !ringStrict && !pinkyStrict) {
       result.gesture = CONTROL_GESTURES.MOVE;
       return result;
