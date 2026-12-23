@@ -29,6 +29,7 @@ function App() {
 
   const [cameraVisible, setCameraVisible] = useState(true);
   const [gesturesEnabled, setGesturesEnabled] = useState(true);
+  const [pointerTool, setPointerTool] = useState('orbit');
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [hasAcceptedOnboarding, setHasAcceptedOnboarding] = useState(false);
   const [gridVisible, setGridVisible] = useState(true);
@@ -146,15 +147,29 @@ function App() {
           primaryGesture: GESTURES.IDLE,
           secondaryGesture: CONTROL_GESTURES.IDLE,
         };
+        setGesturesEnabled(false);
+        setPointerTool((tool) => (tool === 'orbit' ? 'draw' : tool));
         setActiveMode('IDLE');
         setHasActiveHand(false);
         setCameraStatus({ state: 'idle', message: '' });
         setVideoDimensions(null);
         setTrackingDiag(trackingDiagRef.current);
+      } else {
+        setGesturesEnabled(true);
       }
       return next;
     });
   }, []);
+
+  const handleStartWithoutCamera = useCallback(() => {
+    setCameraVisible(false);
+    setGesturesEnabled(false);
+    setPointerTool('draw');
+    setCameraStatus({ state: 'idle', message: '' });
+    setVideoDimensions(null);
+    setHasAcceptedOnboarding(true);
+    showActionFeedback('MANUAL DRAW MODE');
+  }, [showActionFeedback]);
 
   const handleToggleGestures = useCallback(() => {
     setGesturesEnabled((prev) => {
@@ -216,6 +231,18 @@ function App() {
       } else if (key === 'r' && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         handleResetView();
+      } else if (key === '1' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setPointerTool('draw');
+      } else if (key === '2' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setPointerTool('line');
+      } else if (key === '3' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setPointerTool('erase');
+      } else if (key === '4' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setPointerTool('orbit');
       } else if (e.key === '?') {
         e.preventDefault();
         setIsHelpOpen((prev) => !prev);
@@ -383,12 +410,16 @@ function App() {
 
   const showCameraFeed = hasAcceptedOnboarding && cameraVisible;
   const showHintBar = hasAcceptedOnboarding && !hasActiveHand && canvasSync.strokes.length === 0 && cameraStatus.state !== 'error';
+  const canvasCursor = !hasAcceptedOnboarding
+    ? 'default'
+    : (pointerTool === 'orbit' ? 'grab' : 'crosshair');
 
   return (
     <div
       className="app-container"
       style={{
         background: showCameraFeed ? 'transparent' : '#141417',
+        cursor: canvasCursor,
       }}
     >
       {showCameraFeed && (
@@ -396,6 +427,7 @@ function App() {
           onResults={onResults}
           onStatusChange={handleCameraStatusChange}
           onVideoDimensionsChange={setVideoDimensions}
+          onUseWithoutCamera={handleStartWithoutCamera}
         />
       )}
 
@@ -406,6 +438,8 @@ function App() {
         gridVisible={gridVisible}
         videoDimensions={videoDimensions}
         gesturesEnabled={gesturesEnabled}
+        cameraVisible={cameraVisible}
+        pointerTool={pointerTool}
         zLocked={zLocked}
         hudRefs={hudRefs}
         onOrbitStateChange={setIsSceneOrbited}
@@ -427,10 +461,17 @@ function App() {
         onHelp={() => setIsHelpOpen(true)}
         gridVisible={gridVisible}
         onToggleGrid={() => setGridVisible(prev => !prev)}
+        pointerTool={pointerTool}
+        onPointerToolChange={setPointerTool}
       />
 
       <HelpPanel isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} isWelcome={false} />
-      <HelpPanel isOpen={!hasAcceptedOnboarding} onClose={() => setHasAcceptedOnboarding(true)} isWelcome={true} />
+      <HelpPanel
+        isOpen={!hasAcceptedOnboarding}
+        onClose={() => setHasAcceptedOnboarding(true)}
+        onStartWithoutCamera={handleStartWithoutCamera}
+        isWelcome={true}
+      />
 
       {/* Top-Left Studio Status & Reset View Strip */}
       {hasAcceptedOnboarding && (
@@ -446,6 +487,32 @@ function App() {
             pointerEvents: 'none',
           }}
         >
+          {!showCameraFeed && (
+            <div
+              className="glass-meta font-mono-premium"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '7px 12px',
+                borderRadius: '6px',
+                fontSize: '11px',
+                letterSpacing: '0.06em',
+                color: '#EDE7F3',
+              }}
+            >
+              <span
+                style={{
+                  width: '6px',
+                  height: '6px',
+                  borderRadius: '2px',
+                  backgroundColor: '#D4AF37',
+                }}
+              />
+              <span>{`MANUAL // ${pointerTool.toUpperCase()}`}</span>
+            </div>
+          )}
+
           {showCameraFeed && cameraStatus.state === 'ready' && (
             <div
               className="glass-meta font-mono-premium"
@@ -604,10 +671,10 @@ function App() {
             }}
           >
             {!cameraVisible
-              ? 'CAMERA PAUSED // PRESS C TO RESUME · DRAG TO ORBIT'
+              ? `MANUAL MODE (${pointerTool.toUpperCase()}) // DRAG TO ${pointerTool === 'orbit' ? 'ORBIT' : pointerTool.toUpperCase()} · SHIFT+DRAG TO ORBIT · PRESS C FOR CAMERA`
               : (!gesturesEnabled
-                ? 'GESTURES PAUSED // PRESS SPACE TO RESUME · DRAG TO ORBIT'
-                : 'INDEX UP TO DRAW · 2 FINGERS CLOSED FOR LINE · DRAG TO ORBIT')}
+                ? `GESTURES PAUSED (${pointerTool.toUpperCase()}) // PRESS SPACE TO RESUME · SHIFT+DRAG TO ORBIT`
+                : 'INDEX UP TO DRAW · 2 FINGERS CLOSED FOR LINE · OR SELECT POINTER TOOL')}
           </motion.div>
         )}
       </AnimatePresence>

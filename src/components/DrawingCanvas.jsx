@@ -21,16 +21,25 @@ const HUD_MODE_LABELS = {
   RESET_VIEW: 'Reset View',
 };
 
-const DrawingCanvas = forwardRef(({
-  settings,
-  canvasSync,
-  gridVisible,
-  videoDimensions,
-  gesturesEnabled = true,
-  zLocked = false,
-  hudRefs = null,
-  onOrbitStateChange = null,
-}, ref) => {
+  const POINTER_TOOL_LABELS = {
+    draw: 'Draw',
+    line: 'Line',
+    erase: 'Erase',
+    orbit: 'Orbit',
+  };
+
+  const DrawingCanvas = forwardRef(({
+    settings,
+    canvasSync,
+    gridVisible,
+    videoDimensions,
+    gesturesEnabled = true,
+    cameraVisible = true,
+    pointerTool = 'orbit',
+    zLocked = false,
+    hudRefs = null,
+    onOrbitStateChange = null,
+  }, ref) => {
   const canvasRef = useRef(null);
   const engineRef = useRef(null);
   const managerRef = useRef(null);
@@ -43,6 +52,8 @@ const DrawingCanvas = forwardRef(({
   const gridVisibleRef = useRef(gridVisible);
   const videoDimensionsRef = useRef(videoDimensions);
   const gesturesEnabledRef = useRef(gesturesEnabled);
+  const cameraVisibleRef = useRef(cameraVisible);
+  const pointerToolRef = useRef(pointerTool);
   const zLockedRef = useRef(zLocked);
   const hudRefsProp = useRef(hudRefs);
   const onOrbitStateChangeRef = useRef(onOrbitStateChange);
@@ -69,9 +80,11 @@ const DrawingCanvas = forwardRef(({
   const currentHandYRef = useRef(typeof window !== 'undefined' ? window.innerHeight / 2 : 360);
   const lastOrbitedRef = useRef(false);
 
-  // Pointer fallback state
+  // Pointer drawing & orbit fallback state
   const isPointerDraggingRef = useRef(false);
+  const pointerActionRef = useRef(null);
   const lastPointerRef = useRef({ x: 0, y: 0 });
+  const lastPointerCursorRef = useRef(null);
 
   // Active stroke & line preview dropout grace-period + depth stabilization
   const drawDropoutFramesRef = useRef(0);
@@ -148,10 +161,16 @@ const DrawingCanvas = forwardRef(({
   }, [zLocked]);
   useEffect(() => {
     gesturesEnabledRef.current = gesturesEnabled;
-    if (!gesturesEnabled) {
+    if (!gesturesEnabled && !pointerActionRef.current) {
       resetTrackingRefs(null);
     }
   }, [gesturesEnabled, resetTrackingRefs]);
+  useEffect(() => {
+    cameraVisibleRef.current = cameraVisible;
+  }, [cameraVisible]);
+  useEffect(() => {
+    pointerToolRef.current = pointerTool;
+  }, [pointerTool]);
 
   useImperativeHandle(ref, () => ({
     clear: () => {
@@ -316,13 +335,15 @@ const DrawingCanvas = forwardRef(({
         canvasSyncRef.current.endStroke();
         previewLineRef.current = null;
       } else if (!primary?.landmark || !managerRef.current) {
-        isCurrentlyDrawingRef.current = false;
-        isCurrentlyLiningRef.current = false;
+        if (!pointerActionRef.current) {
+          isCurrentlyDrawingRef.current = false;
+          isCurrentlyLiningRef.current = false;
+        }
         lastWorldCursorRef.current = null;
         lastScreenCursorRef.current = null;
         releasePrimaryTransform();
 
-        if (hasOpenStroke) {
+        if (hasOpenStroke && !pointerActionRef.current) {
           drawDropoutFramesRef.current += 1;
           if (drawDropoutFramesRef.current > 4 || now - lastActiveDrawTimeRef.current >= 150) {
             drawDropoutFramesRef.current = 0;
@@ -330,7 +351,7 @@ const DrawingCanvas = forwardRef(({
           }
         }
 
-        if (previewLineRef.current) {
+        if (previewLineRef.current && !pointerActionRef.current) {
           lineDropoutFramesRef.current += 1;
           if (lineDropoutFramesRef.current > 3 || now - lastActiveLineTimeRef.current >= 140) {
             commitPreviewLine();
@@ -483,20 +504,22 @@ const DrawingCanvas = forwardRef(({
             break;
 
           default:
-            isCurrentlyDrawingRef.current = false;
-            isCurrentlyLiningRef.current = false;
-            releasePrimaryTransform();
-            if (hasOpenStroke) {
-              drawDropoutFramesRef.current += 1;
-              if (drawDropoutFramesRef.current > 4 || now - lastActiveDrawTimeRef.current >= 150) {
-                drawDropoutFramesRef.current = 0;
-                canvasSyncRef.current.endStroke();
+            if (!pointerActionRef.current) {
+              isCurrentlyDrawingRef.current = false;
+              isCurrentlyLiningRef.current = false;
+              releasePrimaryTransform();
+              if (hasOpenStroke) {
+                drawDropoutFramesRef.current += 1;
+                if (drawDropoutFramesRef.current > 4 || now - lastActiveDrawTimeRef.current >= 150) {
+                  drawDropoutFramesRef.current = 0;
+                  canvasSyncRef.current.endStroke();
+                }
               }
-            }
-            if (previewLineRef.current) {
-              lineDropoutFramesRef.current += 1;
-              if (lineDropoutFramesRef.current > 2 || now - lastActiveLineTimeRef.current >= 100) {
-                commitPreviewLine();
+              if (previewLineRef.current) {
+                lineDropoutFramesRef.current += 1;
+                if (lineDropoutFramesRef.current > 2 || now - lastActiveLineTimeRef.current >= 100) {
+                  commitPreviewLine();
+                }
               }
             }
             break;
@@ -637,15 +660,20 @@ const DrawingCanvas = forwardRef(({
           if (refs.zLockEl) refs.zLockEl.textContent = zLockedRef.current ? 'Depth Locked' : 'Depth Free';
           if (refs.coordsEl) {
             const cursor = lastScreenCursorRef.current;
-            if (!gesturesEnabledRef.current) {
-              refs.coordsEl.textContent = 'Tracking paused';
-            } else if (cursor) {
+            const manualMode = !cameraVisibleRef.current || !gesturesEnabledRef.current;
+            if (cursor && !manualMode) {
               const depthLabel = zLockedRef.current
                 ? 'Locked'
                 : (cursor.camZ < -20 ? 'Near' : (cursor.camZ > 20 ? 'Far' : 'Mid'));
               refs.coordsEl.textContent = `Hand ${cursor.xPct}% across · ${cursor.yPct}% down · Depth: ${depthLabel}`;
-            } else if (secondaryHandRef.current?.landmark) {
+            } else if (!manualMode && secondaryHandRef.current?.landmark) {
               refs.coordsEl.textContent = 'Control hand active';
+            } else if (manualMode) {
+              const pCursor = lastPointerCursorRef.current;
+              const toolLabel = POINTER_TOOL_LABELS[pointerToolRef.current] || 'Draw';
+              refs.coordsEl.textContent = pCursor
+                ? `Pointer ${pCursor.xPct}% across · ${pCursor.yPct}% down · Tool: ${toolLabel}`
+                : `Manual mode · Tool: ${toolLabel}`;
             } else {
               refs.coordsEl.textContent = 'No hand in view';
             }
@@ -662,37 +690,159 @@ const DrawingCanvas = forwardRef(({
     };
 
     const isHandBusy = () => (
-      isCurrentlyDrawingRef.current ||
-      isCurrentlyLiningRef.current ||
-      primaryUsingTransformRef.current ||
-      (controlGestureRef.current && controlGestureRef.current !== 'CTRL_IDLE')
+      !pointerActionRef.current && (
+        isCurrentlyDrawingRef.current ||
+        isCurrentlyLiningRef.current ||
+        primaryUsingTransformRef.current ||
+        (controlGestureRef.current && controlGestureRef.current !== 'CTRL_IDLE')
+      )
     );
+
+    const getPointerWorldPoint = (clientX, clientY) => {
+      const viewW = canvas.width || window.innerWidth;
+      const viewH = canvas.height || window.innerHeight;
+      const pointerZ = zLockedRef.current
+        ? lockedZCamRef.current
+        : Math.max(-180, Math.min(180, (currentEstimatedZRef.current - 5.0) * 35));
+      lastCamZRef.current = pointerZ;
+      return engineRef.current
+        ? engineRef.current.unprojectPoint(
+            clientX,
+            clientY,
+            pointerZ,
+            viewW,
+            viewH,
+            currentRotationRef.current.x,
+            currentRotationRef.current.y
+          )
+        : { x: clientX, y: clientY, z: pointerZ };
+    };
+
+    const eraseAtPointer = (clientX, clientY) => {
+      if (!managerRef.current || !engineRef.current) return;
+      const viewW = canvas.width || window.innerWidth;
+      const viewH = canvas.height || window.innerHeight;
+      const projectFn = (pt) => engineRef.current.projectPoint(
+        pt,
+        viewW,
+        viewH,
+        currentRotationRef.current.x,
+        currentRotationRef.current.y
+      );
+      const eraseRadius = Math.max(18, (settingsRef.current.lineWidth || 8) + 10);
+      const hits = managerRef.current.findIntersectingStrokes(clientX, clientY, eraseRadius, projectFn);
+      hits.forEach((id) => canvasSyncRef.current.removeStroke(id));
+    };
 
     const handlePointerDown = (e) => {
       if (isHandBusy() || isInsideUiPanel(e.target)) return;
+      if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
+
+      const viewW = canvas.width || window.innerWidth;
+      const viewH = canvas.height || window.innerHeight;
+      lastPointerCursorRef.current = {
+        xPct: Math.max(0, Math.min(100, Math.round((e.clientX / Math.max(1, viewW)) * 100))),
+        yPct: Math.max(0, Math.min(100, Math.round((e.clientY / Math.max(1, viewH)) * 100))),
+      };
+
+      const action = (e.shiftKey || e.button === 1) ? 'orbit' : (pointerToolRef.current || 'draw');
+      pointerActionRef.current = action;
       isPointerDraggingRef.current = true;
       lastPointerRef.current = { x: e.clientX, y: e.clientY };
+
+      if (action === 'draw') {
+        if (previewLineRef.current) commitPreviewLine();
+        isCurrentlyDrawingRef.current = true;
+        isCurrentlyLiningRef.current = false;
+        drawDropoutFramesRef.current = 0;
+        lastActiveDrawTimeRef.current = performance.now();
+        activeHudModeRef.current = 'DRAW';
+        const { color, lineWidth, glowIntensity } = settingsRef.current;
+        canvasSyncRef.current.startStroke(color, lineWidth, glowIntensity);
+        canvasSyncRef.current.addPoint(getPointerWorldPoint(e.clientX, e.clientY));
+      } else if (action === 'line') {
+        canvasSyncRef.current.endStroke();
+        isCurrentlyDrawingRef.current = false;
+        isCurrentlyLiningRef.current = true;
+        lineDropoutFramesRef.current = 0;
+        lastActiveLineTimeRef.current = performance.now();
+        activeHudModeRef.current = 'LINE';
+        const worldPt = getPointerWorldPoint(e.clientX, e.clientY);
+        const { color, lineWidth, glowIntensity } = settingsRef.current;
+        previewLineRef.current = {
+          start: worldPt,
+          end: worldPt,
+          color,
+          lineWidth,
+          glowIntensity,
+        };
+      } else if (action === 'erase') {
+        canvasSyncRef.current.endStroke();
+        isCurrentlyDrawingRef.current = false;
+        isCurrentlyLiningRef.current = false;
+        activeHudModeRef.current = 'ERASE';
+        eraseAtPointer(e.clientX, e.clientY);
+      } else {
+        activeHudModeRef.current = 'ORBIT';
+      }
     };
 
     const handlePointerMove = (e) => {
+      const viewW = canvas.width || window.innerWidth;
+      const viewH = canvas.height || window.innerHeight;
+      if (!isInsideUiPanel(e.target)) {
+        lastPointerCursorRef.current = {
+          xPct: Math.max(0, Math.min(100, Math.round((e.clientX / Math.max(1, viewW)) * 100))),
+          yPct: Math.max(0, Math.min(100, Math.round((e.clientY / Math.max(1, viewH)) * 100))),
+        };
+      }
+
       if (!hasActiveHandRef.current && !isInsideUiPanel(e.target)) {
         targetHandXRef.current = e.clientX;
         targetHandYRef.current = e.clientY;
       }
 
-      if (isPointerDraggingRef.current && !isHandBusy()) {
+      if (!isPointerDraggingRef.current || !pointerActionRef.current) return;
+
+      const action = pointerActionRef.current;
+      if (action === 'draw') {
+        lastActiveDrawTimeRef.current = performance.now();
+        canvasSyncRef.current.addPoint(getPointerWorldPoint(e.clientX, e.clientY));
+      } else if (action === 'line') {
+        lastActiveLineTimeRef.current = performance.now();
+        if (previewLineRef.current) {
+          previewLineRef.current.end = getPointerWorldPoint(e.clientX, e.clientY);
+        }
+      } else if (action === 'erase') {
+        eraseAtPointer(e.clientX, e.clientY);
+      } else if (action === 'orbit') {
         const dx = (e.clientX - lastPointerRef.current.x) / Math.max(1, window.innerWidth);
         const dy = (e.clientY - lastPointerRef.current.y) / Math.max(1, window.innerHeight);
         targetRotationRef.current = {
           x: Math.max(-Math.PI / 2.5, Math.min(Math.PI / 2.5, targetRotationRef.current.x + dy * 2.4)),
           y: targetRotationRef.current.y - dx * 2.4,
         };
-        lastPointerRef.current = { x: e.clientX, y: e.clientY };
       }
+
+      lastPointerRef.current = { x: e.clientX, y: e.clientY };
     };
 
     const handlePointerUp = () => {
+      const action = pointerActionRef.current;
       isPointerDraggingRef.current = false;
+      pointerActionRef.current = null;
+
+      if (action === 'draw') {
+        isCurrentlyDrawingRef.current = false;
+        drawDropoutFramesRef.current = 0;
+        canvasSyncRef.current.endStroke();
+      } else if (action === 'line') {
+        commitPreviewLine();
+      }
+
+      if (action && !hasActiveHandRef.current) {
+        activeHudModeRef.current = 'IDLE';
+      }
     };
 
     const handleWheel = (e) => {

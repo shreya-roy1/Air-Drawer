@@ -148,6 +148,7 @@ const leftHandGestures = [
 ];
 
 const shortcuts = [
+  { key: '1-4', label: 'Tools' },
   { key: 'Z', label: 'Undo' },
   { key: 'SHIFT+Z', label: 'Redo' },
   { key: 'G', label: 'Grid' },
@@ -175,7 +176,7 @@ const welcomeBasics = [
   },
 ];
 
-export default function HelpPanel({ isOpen, onClose, isWelcome = false }) {
+export default function HelpPanel({ isOpen, onClose, onStartWithoutCamera = null, isWelcome = false }) {
   return (
     <AnimatePresence>
       {isOpen && (
@@ -301,29 +302,54 @@ export default function HelpPanel({ isOpen, onClose, isWelcome = false }) {
                 </div>
               </div>
 
-              {/* Gold Primary CTA + Single-Line Privacy Note */}
-              <div style={{ width: '100%', maxWidth: '340px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
-                <motion.button
-                  whileHover={{ scale: 1.01 }}
-                  whileTap={{ scale: 0.99 }}
-                  onClick={onClose}
-                  className="font-mono-premium"
-                  style={{
-                    width: '100%',
-                    padding: '12px 20px',
-                    borderRadius: '6px',
-                    border: 'none',
-                    background: '#D4AF37',
-                    color: '#141417',
-                    fontWeight: 700,
-                    fontSize: '12.5px',
-                    letterSpacing: '0.12em',
-                    textTransform: 'uppercase',
-                    cursor: 'pointer',
-                  }}
-                >
-                  Start Studio
-                </motion.button>
+              {/* Gold Primary CTA + Optional No-Camera CTA + Single-Line Privacy Note */}
+              <div style={{ width: '100%', maxWidth: '480px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
+                <div style={{ width: '100%', display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+                  <motion.button
+                    whileHover={{ scale: 1.01 }}
+                    whileTap={{ scale: 0.99 }}
+                    onClick={onClose}
+                    className="font-mono-premium"
+                    style={{
+                      flex: '1 1 200px',
+                      padding: '12px 18px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      background: '#D4AF37',
+                      color: '#141417',
+                      fontWeight: 700,
+                      fontSize: '12px',
+                      letterSpacing: '0.1em',
+                      textTransform: 'uppercase',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Start With Camera
+                  </motion.button>
+                  {onStartWithoutCamera && (
+                    <motion.button
+                      whileHover={{ scale: 1.01 }}
+                      whileTap={{ scale: 0.99 }}
+                      onClick={onStartWithoutCamera}
+                      className="font-mono-premium"
+                      style={{
+                        flex: '1 1 200px',
+                        padding: '12px 18px',
+                        borderRadius: '6px',
+                        border: '1px solid rgba(212, 175, 55, 0.45)',
+                        background: 'rgba(28, 27, 34, 0.88)',
+                        color: '#EDE7F3',
+                        fontWeight: 600,
+                        fontSize: '12px',
+                        letterSpacing: '0.08em',
+                        textTransform: 'uppercase',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Draw Without Camera
+                    </motion.button>
+                  )}
+                </div>
                 <div
                   className="font-mono-premium"
                   style={{

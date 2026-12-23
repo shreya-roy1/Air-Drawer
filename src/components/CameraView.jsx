@@ -23,7 +23,7 @@ function formatCameraError(err) {
 
 const FRAME_SEND_TIMEOUT_MS = 5000;
 
-const CameraView = ({ onResults, onStatusChange, onVideoDimensionsChange }) => {
+const CameraView = ({ onResults, onStatusChange, onVideoDimensionsChange, onUseWithoutCamera = null }) => {
   const videoRef = useRef(null);
   const trackerRef = useRef(null);
   const onResultsRef = useRef(onResults);
@@ -412,28 +412,53 @@ const CameraView = ({ onResults, onStatusChange, onVideoDimensionsChange }) => {
           <div style={{ fontSize: '12.5px', lineHeight: 1.5, color: '#A894B5' }}>
             {status.message}
           </div>
-          <button
-            type="button"
-            onClick={() => setRetryToken((count) => count + 1)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '9px 16px',
-              borderRadius: '6px',
-              border: 'none',
-              background: '#D4AF37',
-              color: '#141417',
-              fontWeight: 700,
-              fontSize: '12px',
-              letterSpacing: '0.06em',
-              textTransform: 'uppercase',
-              cursor: 'pointer',
-            }}
-          >
-            <RefreshCw size={14} />
-            Retry Camera
-          </button>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '10px' }}>
+            <button
+              type="button"
+              onClick={() => setRetryToken((count) => count + 1)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '9px 16px',
+                borderRadius: '6px',
+                border: 'none',
+                background: '#D4AF37',
+                color: '#141417',
+                fontWeight: 700,
+                fontSize: '12px',
+                letterSpacing: '0.06em',
+                textTransform: 'uppercase',
+                cursor: 'pointer',
+              }}
+            >
+              <RefreshCw size={14} />
+              Retry Camera
+            </button>
+            {onUseWithoutCamera && (
+              <button
+                type="button"
+                onClick={onUseWithoutCamera}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  padding: '9px 16px',
+                  borderRadius: '6px',
+                  border: '1px solid rgba(212, 175, 55, 0.45)',
+                  background: 'rgba(28, 27, 34, 0.88)',
+                  color: '#EDE7F3',
+                  fontWeight: 600,
+                  fontSize: '12px',
+                  letterSpacing: '0.06em',
+                  textTransform: 'uppercase',
+                  cursor: 'pointer',
+                }}
+              >
+                Draw Without Camera
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

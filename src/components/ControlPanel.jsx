@@ -15,7 +15,11 @@ import {
   Grid,
   Plus,
   Check,
-  X
+  X,
+  Pencil,
+  Minus,
+  Eraser,
+  Rotate3d
 } from 'lucide-react';
 import { getVideoRenderRect } from '../modules/videoCoords';
 import { STUDIO_COLORS } from '../modules/studioConstants';
@@ -49,7 +53,9 @@ const ControlPanel = ({
   onToggleGestures,
   onHelp,
   gridVisible,
-  onToggleGrid
+  onToggleGrid,
+  pointerTool = 'orbit',
+  onPointerToolChange
 }) => {
   const [isOpen, setIsOpen] = useState(true);
   const [rawIsLightBg, setRawIsLightBg] = useState(false);
@@ -607,6 +613,58 @@ const ControlPanel = ({
                     '--slider-fill': '#D4AF37',
                     '--thumb-color': '#D4AF37',
                   }}
+                />
+              </div>
+            </div>
+
+            {/* Manual Draw / Pointer Tool */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span
+                  className="font-mono-premium"
+                  style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.12em', color: textMuted }}
+                >
+                  POINTER TOOL
+                </span>
+                <span
+                  className="font-mono-premium"
+                  style={{ fontSize: '9.5px', color: textMuted }}
+                >
+                  {cameraVisible ? 'MOUSE / TOUCH' : 'MANUAL CANVAS'}
+                </span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
+                <ActionButton
+                  icon={<Pencil size={15} />}
+                  onClick={() => onPointerToolChange?.('draw')}
+                  active={pointerTool === 'draw'}
+                  isLightBg={isLightBg}
+                  title="Draw with Mouse/Touch (1)"
+                  label="Draw"
+                />
+                <ActionButton
+                  icon={<Minus size={15} />}
+                  onClick={() => onPointerToolChange?.('line')}
+                  active={pointerTool === 'line'}
+                  isLightBg={isLightBg}
+                  title="Straight Line Tool (2)"
+                  label="Line"
+                />
+                <ActionButton
+                  icon={<Eraser size={15} />}
+                  onClick={() => onPointerToolChange?.('erase')}
+                  active={pointerTool === 'erase'}
+                  isLightBg={isLightBg}
+                  title="Erase with Mouse/Touch (3)"
+                  label="Erase"
+                />
+                <ActionButton
+                  icon={<Rotate3d size={15} />}
+                  onClick={() => onPointerToolChange?.('orbit')}
+                  active={pointerTool === 'orbit'}
+                  isLightBg={isLightBg}
+                  title="Orbit 3D Scene (4 or Shift+Drag)"
+                  label="Orbit"
                 />
               </div>
             </div>
